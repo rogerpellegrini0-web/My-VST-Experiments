@@ -92,13 +92,6 @@ private:
     // lamp brightness 0..1
     float lProgOver = 0, lCarOver = 0, lHiss = 0, lBuzz = 0;
     float programSilentSeconds = 0;   // how long the program input has been silent
-
-    // Robotmakers badge: the robot's screen follows the analyzer, its mouth the voice
-    std::unique_ptr<juce::Drawable> wordmark;   // "Robotmakers" lettering from the logo SVG
-    std::array<float, vocoder::kNumChannels> robotBands {};
-    float robotMouth = 0, robotActivity = 0;
-    void drawRobot (juce::Graphics&, juce::Rectangle<float> area) const;
-    void drawBadge (juce::Graphics&, juce::Rectangle<float> plate) const;
     float carrierSeenSeconds = 0;     // time since the carrier last had signal
     juce::String warning;             // shown across the panel when the voice isn't arriving
 

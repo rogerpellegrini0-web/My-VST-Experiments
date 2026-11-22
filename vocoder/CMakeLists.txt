@@ -17,13 +17,6 @@ if(FILAMENT_BUILD_TESTS)
 endif()
 
 if(TARGET juce::juce_audio_utils)
-    # Robotmakers logo artwork (vector, drawn with juce::Drawable)
-    juce_add_binary_data(SixteenAssets
-        HEADER_NAME SixteenAssets.h
-        NAMESPACE   SixteenAssets
-        SOURCES     ${CMAKE_CURRENT_SOURCE_DIR}/../assets/robotmakers-logo-white.svg)
-    set_target_properties(SixteenAssets PROPERTIES POSITION_INDEPENDENT_CODE ON)
-
     juce_add_plugin(Sixteen
         COMPANY_NAME             "My VST Experiments"
         PLUGIN_MANUFACTURER_CODE Mvex
@@ -51,7 +44,6 @@ if(TARGET juce::juce_audio_utils)
     target_link_libraries(Sixteen
         PRIVATE
             sixteen_dsp
-            SixteenAssets
             juce::juce_audio_utils
         PUBLIC
             juce::juce_recommended_config_flags
@@ -66,7 +58,7 @@ if(SIXTEEN_BUILD_SCREENSHOT AND TARGET juce::juce_audio_utils)
     target_sources(sixteen_screenshot PRIVATE tools/screenshot.cpp plugin/SixteenProcessor.cpp plugin/SixteenEditor.cpp)
     target_include_directories(sixteen_screenshot PRIVATE plugin)
     target_compile_definitions(sixteen_screenshot PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JucePlugin_Name="Sixteen")
-    target_link_libraries(sixteen_screenshot PRIVATE sixteen_dsp SixteenAssets juce::juce_audio_utils)
+    target_link_libraries(sixteen_screenshot PRIVATE sixteen_dsp juce::juce_audio_utils)
 endif()
 
 # Developer tool: load the built VST3 through JUCE's hosting code and run audio through it

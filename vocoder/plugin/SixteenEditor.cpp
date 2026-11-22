@@ -1,9 +1,4 @@
 #include "SixteenEditor.h"
-#include "SixteenAssets.h"
-
-#ifndef SIXTEEN_BADGE_B
- #define SIXTEEN_BADGE_B 0
-#endif
 
 using namespace juce;
 using namespace sixteen;
@@ -326,18 +321,6 @@ Panel::Panel (SixteenProcessor& p)
       power (P (p, "power"), Toggle::Style::Power)
 {
     setSize (kWidth, kHeight);
-
-    // "Robotmakers" lettering: the one-colour logo SVG without its robot (the robot is drawn live)
-    wordmark = Drawable::createFromImageData (SixteenAssets::robotmakerslogowhite_svg, (size_t) SixteenAssets::robotmakerslogowhite_svgSize);
-    if (auto* root = dynamic_cast<DrawableComposite*> (wordmark.get()))
-    {
-        auto* level = root;
-        while (level->getNumChildComponents() == 1)
-            if (auto* inner = dynamic_cast<DrawableComposite*> (level->getChildComponent (0))) level = inner; else break;
-        // the first element is the robot group; the lettering paths follow it
-        if (level->getNumChildComponents() > 1)
-            delete level->getChildComponent (0);
-    }
     for (Component* c : std::initializer_list<Component*> { &programLevel, &carrierLevel, &balance, &output, &hfLevel, &mode, &mic, &sampleHold,
                                                             &externalPatch, &hfDirect, &status, &power })
         addAndMakeVisible (c);
@@ -411,8 +394,20 @@ void Panel::paint (Graphics& g)
     text (g, "LEVEL", 350, 128, 11);
     text (g, "OVERLOAD", 445, 117, 11);
 
-    // nameplate: the maker's badge, as on the original (Robotmakers in place of the original logo)
-    drawBadge (g, { 513, 14, 240, 117 });
+    // nameplate (generic lettering - this is not the original maker's logo)
+    {
+        const Rectangle<float> plate (513, 14, 240, 117);
+        g.setColour (kInk);
+        g.drawRect (plate, 2.5f);
+        GlyphArrangement ga;
+        const Font f = Font (FontOptions().withHeight (40.0f).withStyle ("Bold"));
+        ga.addJustifiedText (f, "SIXTEEN", plate.getX(), plate.getY() + 46, plate.getWidth(), Justification::horizontallyCentred);
+        Path letters;
+        ga.createPath (letters);
+        g.strokePath (letters, PathStrokeType (1.6f));
+        text (g, "16 CHANNEL", plate.getCentreX(), 88, 13);
+        text (g, "Vocoder", plate.getCentreX(), 113, 22, true, kInk, 240);
+    }
 
     text (g, "SAMPLE / HOLD", 857, 44, 12);
     g.setColour (kInk);
@@ -489,143 +484,6 @@ void Panel::paint (Graphics& g)
     drawLed (g, { 791, 374 }, Colour (0xff3aff3a), lamp (lHiss));
     drawLed (g, { 929, 374 }, Colour (0xffff2a1a), lamp (lBuzz));
     drawLed (g, { 1035, 370 }, Colour (0xffffa020), lamp (proc.apvts.getRawParameterValue ("status")->load() > 0.5f ? 1.0f : 0.0f));
-}
-
-// ---------------------------------------------------------------------------
-// Robotmakers badge
-
-void Panel::drawBadge (Graphics& g, Rectangle<float> plate) const
-{
-    g.setColour (kInk);
-    g.drawRect (plate, 2.5f);
-
-    // Layout A: Robotmakers logo as the headline. Layout B: small maker line, SIXTEEN as the title.
-    constexpr bool kTitleLayout = SIXTEEN_BADGE_B;
-
-    // Same proportions as the full logo: robot 136 units tall, 25-unit gap, then the lettering
-    const float h = kTitleLayout ? 30.0f : 46.0f, unit = h / 136.0f;
-    const float robotW = 100.0f * unit, gap = 25.0f * unit;
-    float textW = 0;
-    Rectangle<float> textSrc;
-    if (wordmark != nullptr)
-    {
-        textSrc = wordmark->getDrawableBounds();
-        textW = textSrc.getWidth() * unit;
-    }
-    const float total = robotW + (textW > 0 ? gap + textW : 0);
-    const float x0 = plate.getCentreX() - total / 2, y0 = plate.getY() + (kTitleLayout ? 7.0f : 9.0f);
-
-    drawRobot (g, { x0, y0, robotW, h });
-
-    if (wordmark != nullptr)
-    {
-        // lettering keeps its own vertical position within the 136-unit-tall logo
-        const auto t = AffineTransform::translation (-textSrc.getX(), 0)
-                           .scaled (unit)
-                           .translated (x0 + robotW + gap, y0);
-        wordmark->draw (g, 1.0f, t);
-    }
-
-    if (kTitleLayout)
-    {
-        GlyphArrangement ga;
-        ga.addJustifiedText (Font (FontOptions().withHeight (34.0f).withStyle ("Bold")), "SIXTEEN",
-                             plate.getX(), plate.getY() + 76, plate.getWidth(), Justification::horizontallyCentred);
-        Path letters;
-        ga.createPath (letters);
-        g.setColour (kInk);
-        g.strokePath (letters, PathStrokeType (1.5f));
-        // "16 CHANNEL  Vocoder" on one line, the way the original sets its model line
-        g.setFont (panelFont (11.0f));
-        const float w1 = GlyphArrangement::getStringWidth (g.getCurrentFont(), "16 CHANNEL  ");
-        g.setFont (panelFont (19.0f));
-        const float w2 = GlyphArrangement::getStringWidth (g.getCurrentFont(), "Vocoder");
-        const float lx = plate.getCentreX() - (w1 + w2) / 2;
-        g.setFont (panelFont (11.0f));
-        g.drawText ("16 CHANNEL  ", Rectangle<float> (lx, 101, w1, 16), Justification::bottomLeft);
-        g.setFont (panelFont (19.0f));
-        g.drawText ("Vocoder", Rectangle<float> (lx + w1, 97, w2 + 2, 22), Justification::bottomLeft);
-    }
-    else
-    {
-        text (g, String (CharPointer_UTF8 ("SIXTEEN  \xc2\xb7  16 CHANNEL")), plate.getCentreX(), 89, 12.5f, true, kInk, 240);
-        text (g, "Vocoder", plate.getCentreX(), 114, 22, true, kInk, 240);
-    }
-}
-
-// The Robotmakers robot, drawn from the logo's own geometry (viewBox 100 x 136, offset -10,-4)
-// so it can come alive: the screen shows the 16 analyzer bands, the mouth follows the voice and
-// the ears glow with the BUZZ lamp. At rest it is exactly the logo.
-void Panel::drawRobot (Graphics& g, Rectangle<float> area) const
-{
-    const bool powered = proc.apvts.getRawParameterValue ("power")->load() > 0.5f;
-    const auto tf = AffineTransform::translation (-10, -4).scaled (area.getHeight() / 136.0f).translated (area.getX(), area.getY());
-    auto fill = [&] (Path p, Colour c) { g.setColour (c); g.fillPath (p, tf); };
-
-    const Colour yellow (0xfff2c230), silver (0xffb8b8be), blue (0xff1f4fa8), dark (0xff141416);
-    const float earGlow = powered ? lBuzz : 0.0f;
-
-    // ears (with a glow on BUZZ)
-    if (earGlow > 0.05f)
-        for (float ex : { 19.5f, 100.5f })
-        {
-            const auto c = Point<float> (ex, 39).transformedBy (tf);
-            const float r = 12.0f * area.getHeight() / 136.0f;
-            g.setGradientFill (ColourGradient (yellow.withAlpha (0.6f * earGlow), c.x, c.y, yellow.withAlpha (0.0f), c.x + r, c.y, true));
-            g.fillEllipse (c.x - r, c.y - r, 2 * r, 2 * r);
-        }
-    Path ears;
-    ears.addRectangle (15, 30, 9, 18);
-    ears.addRectangle (96, 30, 9, 18);
-    fill (ears, powered ? yellow.brighter (0.35f * earGlow) : yellow.darker (0.6f));
-
-    // head
-    Path head;
-    head.startNewSubPath (24, 58);
-    head.lineTo (24, 44);
-    head.addCentredArc (60, 44, 36, 36, 0, -MathConstants<float>::halfPi, MathConstants<float>::halfPi);
-    head.lineTo (96, 58);
-    head.closeSubPath();
-    fill (head, silver);
-
-    // body and screen
-    Path body; body.addRectangle (14, 63, 92, 74); fill (body, blue);
-    Path screen; screen.addRectangle (27, 76, 66, 48); fill (screen, dark);
-
-    // eyes and mouth (the mouth opens with the voice)
-    Path face;
-    face.addEllipse (42, 35, 10, 10);
-    face.addEllipse (68, 35, 10, 10);
-    face.addRectangle (53, 50, 14, 3.5f + 4.0f * robotMouth);
-    fill (face, dark);
-
-    if (! powered)
-        return;
-
-    // screen waveform: the logo's trace, its peaks driven by the analyzer bands
-    static const float xs[] = { 32, 40, 44, 49, 54, 59, 64, 69, 74, 79, 83, 88 };
-    static const float logoY[] = { 0, 0, -11, 11, -16, 15, -7, 7, -5, 3, 0, 0 };
-    Path wave;
-    for (int i = 0; i < 12; ++i)
-    {
-        float dy = logoY[i];
-        if (i >= 2 && i <= 9)
-        {
-            const int b = (i - 2) * 2;   // two bands per peak, low to high
-            const float level = std::max (robotBands[(size_t) b], robotBands[(size_t) b + 1]);
-            dy *= jmap (robotActivity, 1.0f, 0.15f + 1.35f * level);
-        }
-        dy = jlimit (-21.0f, 21.0f, dy);
-        if (i == 0) wave.startNewSubPath (xs[i], 100 + dy);
-        else        wave.lineTo (xs[i], 100 + dy);
-    }
-    Path stroked;
-    PathStrokeType (3.0f, PathStrokeType::curved, PathStrokeType::rounded).createStrokedPath (stroked, wave);
-    g.saveState();
-    Path clip; clip.addRectangle (27, 76, 66, 48);
-    g.reduceClipRegion (clip, tf);
-    fill (stroked, yellow);
-    g.restoreState();
 }
 
 Colour Panel::cableColour (int source)
@@ -844,10 +702,6 @@ void Panel::updateLamps()
     // Diagnose the commonest set-up problem: no voice reaching the program input.
     const float dt = 1.0f / 30.0f;
     const float progIn = take (proc.lamps.programInput), carIn = take (proc.lamps.carrierInput);
-    {
-        const float m = progIn > 1.0e-5f ? jlimit (0.0f, 1.0f, (20.0f * std::log10 (progIn) + 36.0f) / 30.0f) : 0.0f;
-        robotMouth = m > robotMouth ? m : robotMouth * 0.7f;
-    }
     programSilentSeconds = progIn > 1.0e-4f ? 0.0f : programSilentSeconds + dt;
     carrierSeenSeconds   = carIn > 1.0e-4f ? 0.0f : carrierSeenSeconds + dt;
     const bool programOnMain = proc.apvts.getRawParameterValue ("routing")->load() > 0.5f;
@@ -862,16 +716,6 @@ void Panel::updateLamps()
     if (w != warning) { warning = w; repaint(); }
     lHiss = std::max (take (proc.lamps.hiss), lHiss * decay);
     lBuzz = std::max (take (proc.lamps.buzz), lBuzz * decay);
-
-    // robot: band levels for its screen, voice level for its mouth
-    float peakBand = 0;
-    for (size_t b = 0; b < (size_t) kNumChannels; ++b)
-    {
-        const float v = jlimit (0.0f, 1.0f, std::sqrt (std::max (0.0f, proc.lamps.bands[b].load()) / 0.8f));
-        robotBands[b] = v > robotBands[b] ? v : robotBands[b] * 0.8f + v * 0.2f;
-        peakBand = std::max (peakBand, robotBands[b]);
-    }
-    robotActivity = jlimit (0.0f, 1.0f, robotActivity * 0.9f + 0.1f * jlimit (0.0f, 1.0f, peakBand * 4.0f));
     repaint (110, 10, kWidth - 110, 130);   // top row lamps
     repaint (110, 320, kWidth - 110, 130);  // bottom row lamps
     repaint (0, 0, 110, kHeight);           // power, side-chain notes
