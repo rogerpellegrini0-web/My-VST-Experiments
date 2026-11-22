@@ -182,6 +182,8 @@ void SixteenProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     peakHold (lamps.carrierPeak, ind.carrierPeak);
     peakHold (lamps.hiss, ind.hiss);
     peakHold (lamps.buzz, ind.buzz);
+    for (size_t b = 0; b < (size_t) kNumChannels; ++b)
+        lamps.bands[b] = ind.analyzer[b];
 }
 
 int SixteenProcessor::getPatch (int j) const

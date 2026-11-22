@@ -56,6 +56,7 @@ public:
         std::atomic<float> programInput { 0 }, carrierInput { 0 };                          // raw input peaks
         std::atomic<bool>  footHold { false };
         std::atomic<bool>  sideChainConnected { false };
+        std::array<std::atomic<float>, vocoder::kNumChannels> bands {};   // analyzer CVs (for the robot's screen)
     } lamps;
 
 private:

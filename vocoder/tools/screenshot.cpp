@@ -53,11 +53,33 @@ int main (int argc, char** argv)
         sixteen->lamps.carrierPeak = 0.3f;
         sixteen->lamps.sideChainConnected = true;
     }
+    // optional 4th argument: robot frame 0..N (simulated singing, for previews)
+    const int frame = argc > 4 ? juce::String (argv[4]).getIntValue() : -1;
+    auto feedRobot = [&] (int f)
+    {
+        if (sixteen == nullptr || f < 0) return;
+        for (int b = 0; b < vocoder::kNumChannels; ++b)
+        {
+            const double formant = 0.5 + 0.5 * std::sin (0.9 * b - 0.55 * f) * std::sin (0.37 * b + 0.21 * f);
+            sixteen->lamps.bands[(size_t) b] = (float) (0.75 * formant * formant);
+        }
+        sixteen->lamps.programInput = (float) (0.02 + 0.2 * (0.5 + 0.5 * std::sin (0.8 * f)));
+        sixteen->lamps.carrierInput = 0.2f;
+        sixteen->lamps.buzz = (f / 6) % 2 == 0 ? 1.0f : 0.0f;
+        sixteen->lamps.sideChainConnected = true;
+    };
+
     std::unique_ptr<juce::AudioProcessorEditor> ed (proc->createEditor());
     const float scale = argc > 2 ? juce::String (argv[2]).getFloatValue() : 1.0f;
     if (auto* t = dynamic_cast<juce::Timer*> (ed.get())) t->stopTimer();
     // let the lamps pick up the demo values once
-    if (auto* t = dynamic_cast<juce::Timer*> (ed.get())) t->timerCallback();
+    if (auto* t = dynamic_cast<juce::Timer*> (ed.get()))
+    {
+        if (frame >= 0)
+            for (int f = 0; f <= frame; ++f) { feedRobot (f); t->timerCallback(); }   // let the smoothing settle like the live UI
+        else
+            t->timerCallback();
+    }
     auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, scale);
     juce::File out (juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]));
     out.deleteFile();
