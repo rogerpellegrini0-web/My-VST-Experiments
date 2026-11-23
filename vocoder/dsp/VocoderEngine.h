@@ -55,6 +55,7 @@ struct Indicators
     float hiss = 0;          // 0..1 lamp brightness
     float buzz = 0;
     std::array<float, kNumChannels> analyzer {};   // analyzer output CVs (volts)
+    std::array<float, kNumChannels> synth {};      // CVs reaching the synthesizer inputs (after patch and hold)
 };
 
 class Engine

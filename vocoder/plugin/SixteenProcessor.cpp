@@ -55,6 +55,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout SixteenProcessor::createLayo
     l.add (std::make_unique<AudioParameterFloat> (ParameterID { "hfLevel", 1 }, "HF Level", NormalisableRange<float> (-24.0f, 6.0f), 0.0f,
                                                   AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int)
                                                   { return v <= -23.9f ? String ("Off") : String (v, 1) + " dB"; })));
+    l.add (std::make_unique<AudioParameterBool> (ParameterID { "jackLamps", 1 }, "Jack Lamps", true, onOff ("Off", "On")));
     l.add (std::make_unique<AudioParameterBool> (ParameterID { "preFilter", 1 }, "259 Hz Pre-Filter", true, onOff ("Off", "On")));
     l.add (std::make_unique<AudioParameterChoice> (ParameterID { "routing", 1 }, "Inputs",
                                                    StringArray { "Carrier = Main, Program = Side-chain", "Program = Main, Carrier = Side-chain" }, 0));
@@ -182,6 +183,11 @@ void SixteenProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     peakHold (lamps.carrierPeak, ind.carrierPeak);
     peakHold (lamps.hiss, ind.hiss);
     peakHold (lamps.buzz, ind.buzz);
+    for (size_t b = 0; b < (size_t) kNumChannels; ++b)
+    {
+        peakHold (lamps.analyzerCv[b], ind.analyzer[b]);
+        peakHold (lamps.synthCv[b], ind.synth[b]);
+    }
 }
 
 int SixteenProcessor::getPatch (int j) const

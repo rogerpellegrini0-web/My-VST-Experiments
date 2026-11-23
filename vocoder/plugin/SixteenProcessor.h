@@ -56,6 +56,8 @@ public:
         std::atomic<float> programInput { 0 }, carrierInput { 0 };                          // raw input peaks
         std::atomic<bool>  footHold { false };
         std::atomic<bool>  sideChainConnected { false };
+        // jack lamps: peak CV per analyzer output / synthesizer input since the editor last looked
+        std::array<std::atomic<float>, vocoder::kNumChannels> analyzerCv {}, synthCv {};
     } lamps;
 
 private:

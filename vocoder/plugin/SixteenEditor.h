@@ -87,13 +87,18 @@ private:
 
     Knob programLevel, carrierLevel, balance, output, hfLevel;
     ModeSelector mode;
-    Toggle mic, sampleHold, externalPatch, hfDirect, status, power;
+    Toggle mic, sampleHold, externalPatch, hfDirect, status, power, jackLamps;
 
     // lamp brightness 0..1
     float lProgOver = 0, lCarOver = 0, lHiss = 0, lBuzz = 0;
     float programSilentSeconds = 0;   // how long the program input has been silent
     float carrierSeenSeconds = 0;     // time since the carrier last had signal
     juce::String warning;             // shown across the panel when the voice isn't arriving
+
+    // Jack lamps: an incandescent bulb under each jack ring. Filament temperature 0..1 with
+    // thermal lag (row 0 = analyzer outputs, row 1 = synthesizer inputs).
+    std::array<std::array<float, vocoder::kNumChannels>, 2> filament {};
+    bool jackLampsWereLit = false;
 
     struct JackHit { int row = -1, index = -1; bool valid() const { return row >= 0; } };
     JackHit hitJack (juce::Point<float>) const;

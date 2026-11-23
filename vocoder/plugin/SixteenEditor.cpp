@@ -40,12 +40,34 @@ void bracket (Graphics& g, const String& label, float x0, float x1, float y, flo
     text (g, label, cx, y, h);
 }
 
-// Chrome jack: hex nut, washer, black hole
-void drawJack (Graphics& g, Point<float> c, bool highlight)
+// Colour of a small incandescent bulb at filament temperature t (0..1): deep orange when
+// barely lit, through amber, to warm white at full brightness.
+Colour bulbColour (float t)
+{
+    t = jlimit (0.0f, 1.0f, t);
+    return t < 0.5f ? Colour (0xffd8400a).interpolatedWith (Colour (0xffffa53a), t * 2.0f)
+                    : Colour (0xffffa53a).interpolatedWith (Colour (0xfffff0d2), (t - 0.5f) * 2.0f);
+}
+
+// Chrome jack: hex nut, washer, black hole. glow (0..1) = a bulb beneath the ring.
+void drawJack (Graphics& g, Point<float> c, bool highlight, float glow = 0.0f)
 {
     const float r = 17;
     g.setColour (Colours::black.withAlpha (0.6f));
     g.fillEllipse (c.x - r - 1, c.y - r + 2, 2 * r + 2, 2 * r + 2);
+
+    const bool lit = glow > 0.004f;
+    const Colour bulb = bulbColour (glow);
+    if (lit)
+    {
+        // light spilling out from under the ring onto the panel
+        const float rh = r + 6 + 10 * glow;
+        ColourGradient halo (bulb.withAlpha (0.0f), c.x, c.y, bulb.withAlpha (0.0f), c.x + rh, c.y, true);
+        halo.addColour ((r - 3) / rh, bulb.withAlpha (0.75f * glow));
+        halo.addColour ((r + 2) / rh, bulb.withAlpha (0.45f * glow));
+        g.setGradientFill (halo);
+        g.fillEllipse (c.x - rh, c.y - rh, 2 * rh, 2 * rh);
+    }
 
     ColourGradient metal (Colour (0xfff4f4f2), c.x - r, c.y - r, Colour (0xff6c6c6a), c.x + r, c.y + r, false);
     metal.addColour (0.45, Colour (0xffc9c9c6));
@@ -56,6 +78,22 @@ void drawJack (Graphics& g, Point<float> c, bool highlight)
 
     // knurled nut ring
     const float rn = 13;
+    if (lit)
+    {
+        // the chrome ring lit from beneath: warm reflection, strongest towards its edges,
+        // and a bright line of light leaking through the gaps around the ring and the nut
+        Path ring;
+        ring.addEllipse (c.x - r, c.y - r, 2 * r, 2 * r);
+        ring.setUsingNonZeroWinding (false);
+        ring.addEllipse (c.x - rn, c.y - rn, 2 * rn, 2 * rn);
+        ColourGradient warm (bulb.withAlpha (0.25f * glow), c.x, c.y, bulb.withAlpha (0.75f * glow), c.x + r, c.y, true);
+        warm.addColour ((double) (rn / r), bulb.withAlpha (0.55f * glow));
+        g.setGradientFill (warm);
+        g.fillPath (ring);
+        g.setColour (bulb.brighter (0.4f).withAlpha (jmin (1.0f, 1.3f * glow)));
+        g.drawEllipse (c.x - r - 0.5f, c.y - r - 0.5f, 2 * r + 1, 2 * r + 1, 1.0f + 1.2f * glow);
+        g.drawEllipse (c.x - rn - 0.6f, c.y - rn - 0.6f, 2 * rn + 1.2f, 2 * rn + 1.2f, 0.8f + 1.0f * glow);
+    }
     ColourGradient nut (Colour (0xff8d8d8a), c.x + rn, c.y + rn, Colour (0xffe9e9e6), c.x - rn, c.y - rn, false);
     g.setGradientFill (nut);
     g.fillEllipse (c.x - rn, c.y - rn, 2 * rn, 2 * rn);
@@ -318,11 +356,12 @@ Panel::Panel (SixteenProcessor& p)
       externalPatch (P (p, "externalPatch"), Toggle::Style::Paddle),
       hfDirect (P (p, "hfDirect"), Toggle::Style::RockerHorizontal),
       status (P (p, "status"), Toggle::Style::Paddle),
-      power (P (p, "power"), Toggle::Style::Power)
+      power (P (p, "power"), Toggle::Style::Power),
+      jackLamps (P (p, "jackLamps"), Toggle::Style::RockerHorizontal)
 {
     setSize (kWidth, kHeight);
     for (Component* c : std::initializer_list<Component*> { &programLevel, &carrierLevel, &balance, &output, &hfLevel, &mode, &mic, &sampleHold,
-                                                            &externalPatch, &hfDirect, &status, &power })
+                                                            &externalPatch, &hfDirect, &status, &power, &jackLamps })
         addAndMakeVisible (c);
 
     programLevel.setBounds (326, 61, 48, 48);
@@ -335,8 +374,12 @@ Panel::Panel (SixteenProcessor& p)
     status.setBounds (951, 345, 36, 50);
     hfDirect.setBounds (549, 354, 38, 30);
     power.setBounds (40, 66, 34, 56);
-    output.setBounds (38, 166, 38, 38);
-    hfLevel.setBounds (38, 278, 38, 38);
+    output.setBounds (38, 146, 38, 38);
+    hfLevel.setBounds (38, 236, 38, 38);
+    jackLamps.setBounds (37, 322, 40, 24);
+    jackLamps.setTooltip ("Jack lamps: a bulb under each jack ring glows with the level of its band. The analyzer outputs show "
+                          "the analysis; the synthesizer inputs show the control signal that actually reaches them "
+                          "(through the patch cords, the normal links, or SAMPLE/HOLD).");
     output.setTooltip ("Output level (a plug-in addition). Set the input levels with the OVERLOAD lamps first.");
     hfLevel.setTooltip ("Level of the 5080-15000 Hz channel, which passes the mic's high end straight to the output "
                         "(an internal trimmer on the original). Turn it down if HISS or \"s\" sounds feed back.");
@@ -366,10 +409,13 @@ void Panel::paint (Graphics& g)
     drawLed (g, { 57, 50 }, Colour (0xff35ff4a), proc.apvts.getRawParameterValue ("power")->load() > 0.5f ? 1.0f : 0.0f);
 
     // output trim (a plug-in addition, not on the original panel)
-    knobScale (g, { 57, 185 }, 30, { "-", "", "", "", "", "0", "", "", "", "", "+" }, 10.0f);
-    text (g, "OUTPUT", 57, 219, 10);
-    knobScale (g, { 57, 297 }, 30, { "OFF", "", "", "", "", "", "", "", "0", "", "" }, 8.5f);
-    text (g, "HF LEVEL", 57, 331, 10);
+    knobScale (g, { 57, 165 }, 30, { "-", "", "", "", "", "0", "", "", "", "", "+" }, 10.0f);
+    text (g, "OUTPUT", 57, 199, 10);
+    knobScale (g, { 57, 255 }, 30, { "OFF", "", "", "", "", "", "", "", "0", "", "" }, 8.5f);
+    text (g, "HF LEVEL", 57, 289, 10);
+    text (g, "OFF", 25, 334, 8.5f, true, kInk, 30);
+    text (g, "ON", 89, 334, 8.5f, true, kInk, 30);
+    text (g, "JACK LAMPS", 57, 362, 10);
 
     // setup button (patch presets, input routing)
     g.setColour (Colour (0xff2a2a2b));
@@ -432,7 +478,7 @@ void Panel::paint (Graphics& g)
     }
     for (int row = 0; row < 2; ++row)
         for (int i = 0; i < kNumChannels; ++i)
-            drawJack (g, jackPos (row, i), hover.row == row && hover.index == i);
+            drawJack (g, jackPos (row, i), hover.row == row && hover.index == i, filament[(size_t) row][(size_t) i]);
 
     // ---- bottom row
     bracket (g, "CARRIER", 262, 448, 322, 12.5f);
@@ -714,6 +760,29 @@ void Panel::updateLamps()
                           : "NO VOICE: the side-chain is active but silent. Check the vocal track's send or routing to "
                             "\"Sixteen - Side-Chain\" (and that the send is on and turned up). A vocoder is silent without a voice.";
     if (w != warning) { warning = w; repaint(); }
+    // Jack lamps: filament temperature follows the band's control voltage with thermal lag
+    // (heats in ~50 ms, cools in ~150 ms, like a small incandescent bulb).
+    {
+        const bool on = proc.apvts.getRawParameterValue ("jackLamps")->load() > 0.5f
+                     && proc.apvts.getRawParameterValue ("power")->load() > 0.5f;
+        bool anyLit = false;
+        for (size_t row = 0; row < 2; ++row)
+            for (size_t b = 0; b < (size_t) kNumChannels; ++b)
+            {
+                const float cv = take (row == 0 ? proc.lamps.analyzerCv[b] : proc.lamps.synthCv[b]);
+                float target = 0.0f;
+                if (on && cv > 0.0f)
+                    target = jlimit (0.0f, 1.0f, (std::sqrt (cv / 0.5f) - 0.06f) / 0.94f);
+                auto& f = filament[row][b];
+                f += (target - f) * (target > f ? 0.5f : 0.2f);
+                if (f < 0.002f) f = 0.0f;
+                anyLit |= f > 0.0f;
+            }
+        if (anyLit || jackLampsWereLit)
+            repaint (110, 150, kWidth - 110, 150);
+        jackLampsWereLit = anyLit;
+    }
+
     lHiss = std::max (take (proc.lamps.hiss), lHiss * decay);
     lBuzz = std::max (take (proc.lamps.buzz), lBuzz * decay);
     repaint (110, 10, kWidth - 110, 130);   // top row lamps

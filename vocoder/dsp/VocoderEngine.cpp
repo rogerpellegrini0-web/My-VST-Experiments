@@ -227,6 +227,9 @@ void Engine::process (const float* program, const float* carrier, float* out, in
     ind.hiss = (float) hissLamp;
     ind.buzz = (float) buzzLamp;
     for (int ch = 0; ch < kNumChannels; ++ch)
+    {
         ind.analyzer[(size_t) ch] = (float) bands[(size_t) ch].cv;
+        ind.synth[(size_t) ch]    = (float) std::max (0.0, bands[(size_t) ch].held);
+    }
 }
 } // namespace vocoder
