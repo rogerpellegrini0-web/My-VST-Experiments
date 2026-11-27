@@ -16,9 +16,9 @@ jobs:
         run: cmake -B build -A x64
 
       - name: Build
-        run: cmake --build build --config Release --parallel --target Filament_VST3 Filament_Standalone filament_render_test
+        run: cmake --build build --config Release --parallel --target Filament_VST3 Filament_Standalone filament_render_test VeloJump_VST3 velojump_test
 
-      - name: DSP tests
+      - name: Tests
         run: ctest --test-dir build -C Release --output-on-failure
 
       - name: Collect
@@ -28,6 +28,9 @@ jobs:
           Copy-Item -Recurse build/Filament_artefacts/Release/VST3/Filament.vst3 dist/
           Copy-Item build/Filament_artefacts/Release/Standalone/Filament.exe dist/
           Copy-Item README.md dist/
+          New-Item -ItemType Directory -Force dist-velojump | Out-Null
+          Copy-Item -Recurse build/VeloJump_artefacts/Release/VST3/VeloJump.vst3 dist-velojump/
+          Copy-Item velojump/README.md dist-velojump/
 
       - name: Upload
         uses: actions/upload-artifact@v4
@@ -35,8 +38,14 @@ jobs:
           name: Filament-Windows-x64
           path: dist/
 
+      - name: Upload VeloJump
+        uses: actions/upload-artifact@v4
+        with:
+          name: VeloJump-Windows-x64
+          path: dist-velojump/
+
   dsp-tests:
-    name: DSP tests + demo audio (Linux)
+    name: DSP + VeloJump tests, demo audio (Linux)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

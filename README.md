@@ -4,6 +4,10 @@ Filament is a polyphonic VST3 instrument that builds its sounds from digital wav
 These are small simulations of vibrating strings and air columns, not samples or
 oscillators. It's built with [JUCE](https://juce.com) and tested with Cubase on Windows in mind.
 
+This repository also contains **[Robotmakers VeloJump](velojump/README.md)**, a MIDI tool
+that transposes notes by a harmonic jump (an octave, an octave + 5th...) when their
+velocity falls inside one of four adjustable windows.
+
 ## How it works: exciter + resonator
 
 Every sound is an **exciter** (what sets things vibrating) driving a **resonator**
@@ -222,6 +226,7 @@ ctest --test-dir build --output-on-failure   # writes demo_*.wav into build/
 dsp/      framework-independent DSP: delay lines, filters, voices, engine, presets
 plugin/   JUCE wrapper: parameters, MIDI handling, editor UI
 tests/    offline renderer: tuning, stability, release, demo WAVs
+velojump/ VeloJump MIDI plugin: core logic, JUCE wrapper, tests (see velojump/README.md)
 ```
 
 ## License note

@@ -9,8 +9,8 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # installing the Visual C++ redistributable.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-option(FILAMENT_BUILD_PLUGIN "Build the JUCE plugin (VST3 + Standalone)" ON)
-option(FILAMENT_BUILD_TESTS  "Build the offline DSP test renderer" ON)
+option(FILAMENT_BUILD_PLUGIN "Build the JUCE plugins (Filament VST3 + Standalone, VeloJump VST3)" ON)
+option(FILAMENT_BUILD_TESTS  "Build the offline DSP test renderer and the VeloJump tests" ON)
 set(FILAMENT_JUCE_PATH "" CACHE PATH "Optional path to a local JUCE checkout (otherwise JUCE is downloaded)")
 
 # ---------------------------------------------------------------------------
@@ -31,6 +31,23 @@ if(FILAMENT_BUILD_TESTS)
     add_executable(filament_render_test tests/render_test.cpp)
     target_link_libraries(filament_render_test PRIVATE filament_dsp)
     add_test(NAME dsp_render_test COMMAND filament_render_test ${CMAKE_BINARY_DIR})
+endif()
+
+# ---------------------------------------------------------------------------
+# VeloJump: framework-independent MIDI logic
+add_library(velojump_core STATIC velojump/core/VeloJumpCore.cpp)
+target_include_directories(velojump_core PUBLIC velojump/core)
+set_target_properties(velojump_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+if(MSVC)
+    target_compile_options(velojump_core PRIVATE /W4)
+else()
+    target_compile_options(velojump_core PRIVATE -Wall -Wextra)
+endif()
+
+if(FILAMENT_BUILD_TESTS)
+    add_executable(velojump_test velojump/tests/velojump_test.cpp)
+    target_link_libraries(velojump_test PRIVATE velojump_core)
+    add_test(NAME velojump_test COMMAND velojump_test)
 endif()
 
 # ---------------------------------------------------------------------------
@@ -82,6 +99,41 @@ if(FILAMENT_BUILD_PLUGIN)
     target_link_libraries(Filament
         PRIVATE
             filament_dsp
+            juce::juce_audio_utils
+        PUBLIC
+            juce::juce_recommended_config_flags
+            juce::juce_recommended_lto_flags
+            juce::juce_recommended_warning_flags)
+
+    # VeloJump: a MIDI processor. Cubase's MIDI insert slots only take Steinberg's own MIDI
+    # plug-ins, so VeloJump is an instrument with a MIDI output (and a silent audio output);
+    # other tracks take "VeloJump" as their MIDI input.
+    juce_add_plugin(VeloJump
+        COMPANY_NAME             "My VST Experiments"
+        PLUGIN_MANUFACTURER_CODE Mvex
+        PLUGIN_CODE              Vjmp
+        PRODUCT_NAME             "VeloJump"
+        FORMATS                  VST3
+        IS_SYNTH                 TRUE
+        NEEDS_MIDI_INPUT         TRUE
+        NEEDS_MIDI_OUTPUT        TRUE
+        IS_MIDI_EFFECT           FALSE
+        EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+        COPY_PLUGIN_AFTER_BUILD  FALSE
+        VST3_CATEGORIES          Instrument Tools)
+
+    target_sources(VeloJump PRIVATE
+        velojump/plugin/VeloJumpProcessor.cpp
+        velojump/plugin/VeloJumpEditor.cpp)
+
+    target_compile_definitions(VeloJump PUBLIC
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0
+        JUCE_VST3_CAN_REPLACE_VST2=0)
+
+    target_link_libraries(VeloJump
+        PRIVATE
+            velojump_core
             juce::juce_audio_utils
         PUBLIC
             juce::juce_recommended_config_flags
