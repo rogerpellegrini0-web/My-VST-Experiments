@@ -46,6 +46,7 @@ public:
     const modsync::CalibrationResult& calibrationResult() const { return calibrator.result(); }
     bool calibratedLane() const { return calibrator.config().pulseOutput != modsync::kClock; }
     void applyCalibration();
+    void pollCalibration();      // message thread: analyse a finished capture (also run by a timer)
     void setParameterValue (const char* id, float value);
 
     // ---- status (any thread) ----

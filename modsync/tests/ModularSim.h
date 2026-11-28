@@ -46,6 +46,7 @@ struct Rig
     std::array<float, 8> stageCv { 0.10f, 0.30f, 0.15f, 0.45f, 0.25f, 0.05f, 0.35f, 0.20f };
     double gateDelayMs = 1.0;         // 511AC
     double attackMs = 1.0;            // voice envelope attack
+    double inputHighpassHz = 0.0;     // > 0: the interface inputs are AC-coupled
 
     // ---- observable history (hardware time = sample index at the modular) ----
     struct Clocked { long long hw; int index; };
@@ -69,6 +70,7 @@ struct Rig
     std::array<double, 3> env {};
     double phase = 0.0;
     DelayLine outD[4], inD[4];
+    std::array<double, 4> hpX {}, hpY {};
 
     void init()
     {
@@ -165,7 +167,17 @@ struct Rig
 
         const float back[4] = { clockIn, voice, (float) cv, voiceGate[0] ? 1.0f : 0.0f };
         for (int i = 0; i < 4; ++i)
-            returns[i] = inD[i].process (back[i]);
+        {
+            double v = back[i];
+            if (inputHighpassHz > 0.0)
+            {
+                const double a = 1.0 / (1.0 + 2.0 * 3.14159265358979 * inputHighpassHz / sr);
+                hpY[(size_t) i] = a * (hpY[(size_t) i] + v - hpX[(size_t) i]);
+                hpX[(size_t) i] = v;
+                v = hpY[(size_t) i];
+            }
+            returns[i] = inD[i].process ((float) v);
+        }
         ++hw;
     }
 };

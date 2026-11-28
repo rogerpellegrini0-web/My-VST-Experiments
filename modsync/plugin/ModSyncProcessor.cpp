@@ -84,6 +84,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout ModSyncProcessor::createLayo
     l.add (std::make_unique<APF> (id ("calReported"), "Host Round Trip", range (0.0f, 200.0f, 0.01f), 0.0f,
            juce::AudioParameterFloatAttributes().withStringFromValueFunction (
                [] (float v, int) { return v <= 0.0f ? juce::String ("unknown") : juce::String (v, 2) + " ms"; })));
+    l.add (std::make_unique<juce::AudioParameterChoice> (id ("calCvInput"), "CV Return Input",
+           juce::StringArray { "AC-coupled (most interfaces)", "DC-coupled" }, 0));
     l.add (std::make_unique<APF> (id ("calMargin"), "Target CV Margin", range (0.0f, 5.0f, 0.1f), 1.0f, msAttr (1)));
     return l;
 }
@@ -231,6 +233,11 @@ void ModSyncProcessor::timerCallback()
         latencyMsActive = (double) apvts.getRawParameterValue ("latency")->load();
         setLatencySamples (SyncEngine::latencySamplesFor (latencyMsActive.load(), sr));
     }
+    pollCalibration();
+}
+
+void ModSyncProcessor::pollCalibration()
+{
     if (calibrator.state() == Calibrator::State::Captured)
         calibrator.analyse();
 }
@@ -245,6 +252,7 @@ bool ModSyncProcessor::startCalibration()
     c.pulseMs = v ("pulseWidth");
     c.reportedRoundTripMs = v ("calReported");
     c.targetMarginMs = v ("calMargin");
+    c.cvInputAcCoupled = (int) v ("calCvInput") == 0;
     return calibrator.start (c);
 }
 

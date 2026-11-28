@@ -35,6 +35,7 @@ struct CalibrationConfig
     double pulseMs            = 5.0;
     double reportedRoundTripMs = 0.0;   // host's input+output latency; 0 = unknown
     double targetMarginMs     = 1.0;    // wanted gap between "CV settled" and "gate opens"
+    bool   cvInputAcCoupled   = false;  // undo the input's high-pass before judging the CV
 };
 
 struct Stat
@@ -83,8 +84,19 @@ public:
 
     // Offline helpers (also used by the tests). Times are in samples after `at`.
     static bool findOnset (const float* x, int64_t length, int64_t at, int pre, int window, double& onset);
+    // Rising edge of a gate. Works through AC coupling: it looks at the jump over
+    // `span` samples rather than the level, so the slow undershoot after an earlier gate
+    // is not mistaken for a new one.
+    static bool findEdge (const float* x, int64_t length, int64_t at, int pre, int window, int span, double& edge);
     static bool findSettle (const float* x, int64_t length, int64_t at, int pre, int window,
                             double& changeStart, double& settled);
+
+    // Most audio inputs are AC-coupled: a CV step comes in as a jump that slowly decays
+    // back to zero. After a CV step the true CV is constant, so the tail of the window is
+    // a pure exponential decay. Fit it, and invert that first-order high-pass to get the
+    // CV back. Writes x[from..to) into `out` (index 0 = from). False if no clean fit.
+    static bool undoHighpass (const float* y, int64_t length, int64_t from, int64_t to,
+                              int64_t fitFrom, std::vector<float>& out);
 
 private:
     void set (State s) { st.store ((int) s, std::memory_order_release); }

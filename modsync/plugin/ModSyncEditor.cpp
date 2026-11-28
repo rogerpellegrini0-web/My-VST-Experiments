@@ -25,7 +25,7 @@ ModSyncEditor::ModSyncEditor (ModSyncProcessor& p)
     addGroup ("MIDI LANES  (MIDI channel 1-4 -> Lane 1-4)", laneIds);
 
     // The calibration group is built like the others, then gets the buttons and report.
-    addGroup ("CALIBRATION", { "calPulse", "calReported", "calMargin" });
+    addGroup ("CALIBRATION", { "calPulse", "calReported", "calCvInput", "calMargin" });
     calGroup = std::move (groups.back());
     groups.pop_back();
 
@@ -217,8 +217,8 @@ void ModSyncEditor::refreshCalibration()
             t << "Stop the transport, patch the returns, press Calibrate.\n\n"
                  "Return A left : mult of the Clock output (loopback)\n"
                  "Return A right: voice audio\n"
-                 "Return B left : Q960 row CV   (DC-coupled input)\n"
-                 "Return B right: 511AC gate out (DC-coupled input)\n\n"
+                 "Return B left : Q960 row CV\n"
+                 "Return B right: 511AC gate out\n\n"
                  "Each pulse steps the 568, so press Play once afterwards:\n"
                  "the start reset puts everything back on step 1.";
             break;

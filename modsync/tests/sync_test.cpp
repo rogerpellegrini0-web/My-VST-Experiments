@@ -286,6 +286,36 @@ static void testMargin()
     }
 }
 
+static void testMarginThroughAcCoupledInputs()
+{
+    section ("Q960 margin through AC-coupled inputs (e.g. Apollo line inputs)");
+    double dcSettle = 0.0, dcMargin = 0.0;
+    {
+        Harness h;
+        h.init();
+        CalibrationConfig c;
+        CHECK (h.calibrate (c), "calibration did not complete");
+        dcSettle = h.cal.result().cvSettle.median;
+        dcMargin = h.cal.result().margin.min;
+    }
+    for (double hz : { 0.0, 1.0, 3.0, 8.0 })   // 0 = DC input with the AC setting on
+    {
+        Harness h;
+        h.rig.inputHighpassHz = hz;
+        h.init();
+        CalibrationConfig c;
+        c.cvInputAcCoupled = true;
+        CHECK (h.calibrate (c), "calibration did not complete");
+        const auto& r = h.cal.result();
+        std::printf ("  high-pass %.0f Hz: settle %.2f ms (DC %.2f), margin min %.2f ms (DC %.2f), n=%d, voice %.3f ms\n",
+                     hz, r.cvSettle.median, dcSettle, r.margin.min, dcMargin, r.margin.count, r.voice.median);
+        CHECK (r.marginValid && r.margin.count >= 6, "margin count %d", r.margin.count);
+        CHECK (std::abs (r.cvSettle.median - dcSettle) < 0.3, "settle %.2f vs %.2f", r.cvSettle.median, dcSettle);
+        CHECK (std::abs (r.margin.min - dcMargin) < 0.4, "margin %.2f vs %.2f", r.margin.min, dcMargin);
+        CHECK (r.advanceValid, "advance lost with AC-coupled inputs");
+    }
+}
+
 static void testMidSongStart (ChaseMode mode)
 {
     section (mode == ChaseMode::Burst ? "start mid-pattern, burst chase" : "start mid-pattern, wait for pattern");
@@ -479,6 +509,7 @@ int main()
     testCalibrateAndStartOnGrid();
     testDriverErrorIsFound();
     testMargin();
+    testMarginThroughAcCoupledInputs();
     testMidSongStart (ChaseMode::Burst);
     testMidSongStart (ChaseMode::WaitForPattern);
     testCycleLoop();

@@ -147,6 +147,35 @@ bool Calibrator::findOnset (const float* x, int64_t length, int64_t at, int pre,
     return false;
 }
 
+bool Calibrator::findEdge (const float* x, int64_t length, int64_t at, int pre, int window, int span, double& edge)
+{
+    const int64_t p0 = std::max<int64_t> (span, at - pre);
+    const int64_t end = std::min<int64_t> (length, at + window);
+    if (at <= p0 || end <= at)
+        return false;
+    auto jump = [&] (int64_t i) { return (double) x[i] - (double) x[i - span]; };
+
+    double noise = 0.0, peak = 0.0;
+    for (int64_t i = p0; i < at; ++i) noise = std::max (noise, std::abs (jump (i)));
+    for (int64_t i = at; i < end; ++i) peak = std::max (peak, jump (i));
+    if (peak < 0.05 || peak < 4.0 * noise)
+        return false;
+
+    for (int64_t i = at; i < end; ++i)
+        if (jump (i) > 0.5 * peak)
+        {
+            // the edge is where the signal crosses halfway between before and after
+            const double lo = x[i - span], hi = lo + peak, mid = 0.5 * (lo + hi);
+            int64_t j = i - span + 1;
+            while (j < i && x[j] < mid) ++j;
+            const double prev = x[j - 1], cur = x[j];
+            const double frac = cur > prev ? std::clamp ((mid - prev) / (cur - prev), 0.0, 1.0) : 0.0;
+            edge = (double) (j - 1 - at) + frac;
+            return true;
+        }
+    return false;
+}
+
 bool Calibrator::findSettle (const float* x, int64_t length, int64_t at, int pre, int window,
                              double& changeStart, double& settled)
 {
@@ -188,6 +217,56 @@ bool Calibrator::findSettle (const float* x, int64_t length, int64_t at, int pre
     return true;
 }
 
+bool Calibrator::undoHighpass (const float* y, int64_t length, int64_t from, int64_t to,
+                               int64_t fitFrom, std::vector<float>& out)
+{
+    from = std::max<int64_t> (0, from);
+    to = std::min (to, length);
+    if (to - fitFrom < 64 || fitFrom <= from)
+        return false;
+
+    // Least-squares fit of ln|y| over the tail (all of one sign, above the noise).
+    const double sign = y[fitFrom] >= 0.0f ? 1.0 : -1.0;
+    double sx = 0, sy = 0, sxx = 0, sxy = 0, syy = 0;
+    int n = 0;
+    for (int64_t i = fitFrom; i < to; ++i)
+    {
+        const double v = sign * y[i];
+        if (v < 1e-4)
+            continue;
+        const double t = (double) (i - fitFrom), l = std::log (v);
+        sx += t; sy += l; sxx += t * t; sxy += t * l; syy += l * l;
+        ++n;
+    }
+    double a = 1.0;     // no measurable decay: treat the input as DC-coupled
+    if (n >= 64 && std::abs (y[fitFrom]) > 0.002)
+    {
+        const double vx = sxx - sx * sx / n, vy = syy - sy * sy / n, cxy = sxy - sx * sy / n;
+        if (vx <= 0.0)
+            return false;
+        const double slope = cxy / vx;
+        const double r2 = vy > 0.0 ? cxy * cxy / (vx * vy) : 1.0;
+        const double span = (double) (to - fitFrom);
+        if (slope < 0.0 && std::exp (slope * span) < 0.99)   // a real decay, not just noise
+        {
+            if (r2 < 0.9)
+                return false;       // the tail is not a clean decay (CV still moving?)
+            a = std::clamp (std::exp (slope), 0.99, 1.0);
+        }
+    }
+
+    // y[n] = a (y[n-1] + x[n] - x[n-1])  =>  x[n] = x[n-1] + y[n]/a - y[n-1]
+    out.resize ((size_t) (to - from));
+    double xv = y[from];
+    out[0] = (float) xv;
+    for (int64_t i = from + 1; i < to; ++i)
+    {
+        xv += y[i] / a - y[i - 1];
+        out[(size_t) (i - from)] = (float) xv;
+    }
+    return true;
+}
+
 void Calibrator::analyse()
 {
     if (state() != State::Captured)
@@ -199,14 +278,26 @@ void Calibrator::analyse()
     const int n = sent.load();
 
     std::vector<double> ref, voice, cvS, cvSettle, gate, margin;
+    std::vector<float> restored;
     for (int k = 0; k < n; ++k)
     {
         const int64_t at = emitted[(size_t) k] - recStart;
         double o = 0.0, cs = 0.0, ce = 0.0, g = 0.0;
         if (findOnset (capture[kInRef].data(), recorded, at, pre, win, o))   ref.push_back (o * toMs);
         if (findOnset (capture[kInVoice].data(), recorded, at, pre, win, o)) voice.push_back (o * toMs);
-        const bool hasCv   = findSettle (capture[kInCv].data(), recorded, at, pre, win, cs, ce);
-        const bool hasGate = findOnset (capture[kInGate].data(), recorded, at, pre, win, g);
+        bool hasCv = false;
+        if (cfg.cvInputAcCoupled)
+        {
+            const int64_t from = std::max<int64_t> (0, at - pre);
+            if (undoHighpass (capture[kInCv].data(), recorded, from, at + win, at + win / 2, restored))
+                hasCv = findSettle (restored.data(), (int64_t) restored.size(), at - from, pre, win, cs, ce);
+        }
+        else
+        {
+            hasCv = findSettle (capture[kInCv].data(), recorded, at, pre, win, cs, ce);
+        }
+        const int span = std::max (2, (int) std::llround (0.25e-3 * sr));
+        const bool hasGate = findEdge (capture[kInGate].data(), recorded, at, pre, win, span, g);
         if (hasCv)   { cvS.push_back (cs * toMs); cvSettle.push_back (ce * toMs); }
         if (hasGate) gate.push_back (g * toMs);
         if (hasCv && hasGate) margin.push_back ((g - ce) * toMs);
