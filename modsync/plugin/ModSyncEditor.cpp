@@ -1,0 +1,273 @@
+#include "ModSyncEditor.h"
+
+namespace
+{
+    const juce::Colour bg     { 0xff1c1f24 };
+    const juce::Colour panel  { 0xff262a31 };
+    const juce::Colour accent { 0xff6cc3a0 };
+    const juce::Colour text   { 0xffe6e6e6 };
+    const juce::Colour dim    { 0xff9aa0a8 };
+    constexpr int rowH = 24;
+    constexpr int titleH = 26;
+}
+
+ModSyncEditor::ModSyncEditor (ModSyncProcessor& p)
+    : AudioProcessorEditor (p), proc (p)
+{
+    addGroup ("TIMING",    { "advance", "laneAdvance", "latency" });
+    addGroup ("SEQUENCER", { "resolution", "patternSteps", "startMode", "chase", "resetLead",
+                             "chaseInterval", "resync", "resetOnStop" });
+    addGroup ("OUTPUTS", { "pulseWidth", "level" });
+    juce::StringArray laneIds;
+    for (int i = 1; i <= modsync::kNumLanes; ++i)
+        laneIds.addArray ({ "lane" + juce::String (i) + "Mode", "lane" + juce::String (i) + "Trim" });
+    laneIds.add ("retrigGap");
+    addGroup ("MIDI LANES  (MIDI channel 1-4 -> Lane 1-4)", laneIds);
+
+    // The calibration group is built like the others, then gets the buttons and report.
+    addGroup ("CALIBRATION", { "calPulse", "calReported", "calMargin" });
+    calGroup = std::move (groups.back());
+    groups.pop_back();
+
+    calibrateButton.onClick = [this]
+    {
+        if (proc.calibrationState() == modsync::Calibrator::State::Running)
+            proc.cancelCalibration();
+        else if (! proc.startCalibration())
+            resultText.setText ("Stop the transport first: calibration needs the outputs to itself.");
+        shownState = -1;
+    };
+    applyButton.onClick = [this] { proc.applyCalibration(); refreshCalibration(); };
+    addAndMakeVisible (calibrateButton);
+    addAndMakeVisible (applyButton);
+
+    resultText.setMultiLine (true);
+    resultText.setReadOnly (true);
+    resultText.setCaretVisible (false);
+    resultText.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.5f, juce::Font::plain));
+    resultText.setColour (juce::TextEditor::backgroundColourId, bg);
+    resultText.setColour (juce::TextEditor::textColourId, text);
+    resultText.setColour (juce::TextEditor::outlineColourId, panel.brighter (0.2f));
+    addAndMakeVisible (resultText);
+
+    statusLabel.setColour (juce::Label::textColourId, dim);
+    addAndMakeVisible (statusLabel);
+
+    setSize (900, 780);
+    refreshCalibration();
+    startTimerHz (10);
+}
+
+ModSyncEditor::~ModSyncEditor()
+{
+    stopTimer();
+}
+
+void ModSyncEditor::addGroup (const juce::String& title, std::initializer_list<const char*> ids)
+{
+    juce::StringArray a;
+    for (auto* id : ids) a.add (id);
+    addGroup (title, a);
+}
+
+void ModSyncEditor::addGroup (const juce::String& title, const juce::StringArray& ids)
+{
+    Group g;
+    g.title = title;
+    for (const auto& id : ids)
+    {
+        auto* param = proc.apvts.getParameter (id);
+        if (param == nullptr)
+            continue;
+        auto row = std::make_unique<Row>();
+        row->label.setText (param->getName (64), juce::dontSendNotification);
+        row->label.setColour (juce::Label::textColourId, text);
+
+        if (auto* choice = dynamic_cast<juce::AudioParameterChoice*> (param))
+        {
+            auto box = std::make_unique<juce::ComboBox>();
+            box->addItemList (choice->choices, 1);
+            row->comboAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, id, *box);
+            row->control = std::move (box);
+        }
+        else if (dynamic_cast<juce::AudioParameterBool*> (param) != nullptr)
+        {
+            auto t = std::make_unique<juce::ToggleButton>();
+            row->buttonAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, id, *t);
+            row->control = std::move (t);
+        }
+        else
+        {
+            auto s = std::make_unique<juce::Slider> (juce::Slider::LinearBar, juce::Slider::TextBoxLeft);
+            s->setColour (juce::Slider::trackColourId, accent.withAlpha (0.45f));
+            s->setColour (juce::Slider::textBoxTextColourId, text);
+            row->sliderAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, id, *s);
+            row->control = std::move (s);
+        }
+        addAndMakeVisible (row->label);
+        addAndMakeVisible (*row->control);
+        g.rows.push_back (std::move (row));
+    }
+    groups.push_back (std::move (g));
+}
+
+void ModSyncEditor::paint (juce::Graphics& g)
+{
+    g.fillAll (bg);
+    g.setColour (accent);
+    g.setFont (juce::FontOptions (20.0f, juce::Font::bold));
+    g.drawText ("MODSYNC", 16, 8, 200, 28, juce::Justification::centredLeft);
+    g.setColour (dim);
+    g.setFont (juce::FontOptions (13.0f));
+    g.drawText ("DAW -> modular clock, reset and gates, with latency calibration", 130, 8, 500, 28,
+                juce::Justification::centredLeft);
+
+    auto drawPanel = [&] (const Group& grp)
+    {
+        g.setColour (panel);
+        g.fillRoundedRectangle (grp.bounds.toFloat(), 6.0f);
+        g.setColour (accent);
+        g.setFont (juce::FontOptions (12.5f, juce::Font::bold));
+        g.drawText (grp.title, grp.bounds.getX() + 10, grp.bounds.getY() + 4, 300, titleH - 6, juce::Justification::centredLeft);
+    };
+    for (const auto& grp : groups) drawPanel (grp);
+    drawPanel (calGroup);
+}
+
+void ModSyncEditor::layoutGroup (Group& g, juce::Rectangle<int> area)
+{
+    g.bounds = area;
+    auto r = area.reduced (10, 0).withTrimmedTop (titleH);
+    for (auto& row : g.rows)
+    {
+        auto line = r.removeFromTop (rowH);
+        row->label.setBounds (line.removeFromLeft (160));
+        row->control->setBounds (line.reduced (0, 2));
+        r.removeFromTop (3);
+    }
+}
+
+void ModSyncEditor::resized()
+{
+    auto area = getLocalBounds().reduced (12).withTrimmedTop (32);
+    statusLabel.setBounds (area.removeFromBottom (22));
+    area.removeFromBottom (6);
+
+    auto left = area.removeFromLeft (area.getWidth() / 2 - 6);
+    area.removeFromLeft (12);
+    auto heightFor = [] (const Group& g) { return titleH + (int) g.rows.size() * (rowH + 3) + 8; };
+
+    // Timing, sequencer and outputs on the left; lanes and calibration on the right.
+    for (size_t i = 0; i < groups.size(); ++i)
+    {
+        auto& column = i < 3 ? left : area;
+        layoutGroup (groups[i], column.removeFromTop (heightFor (groups[i])));
+        column.removeFromTop (10);
+    }
+
+    layoutGroup (calGroup, area);
+    auto r = area.reduced (10, 0).withTrimmedTop (heightFor (calGroup));
+    auto buttons = r.removeFromTop (28);
+    calibrateButton.setBounds (buttons.removeFromLeft (140));
+    buttons.removeFromLeft (8);
+    applyButton.setBounds (buttons.removeFromLeft (160));
+    r.removeFromTop (8);
+    resultText.setBounds (r.withTrimmedBottom (10));
+}
+
+void ModSyncEditor::timerCallback()
+{
+    juce::String s;
+    s << (proc.isPlaying() ? "Playing" : "Stopped")
+      << "   |   reported latency " << juce::String (proc.activeLatencyMs(), 0) << " ms";
+    if (proc.latencyChangePending())
+        s << " (new budget applies when stopped)";
+    if (proc.isWaitingForPattern())
+        s << "   |   waiting for the next pattern start";
+    statusLabel.setText (s, juce::dontSendNotification);
+
+    const int st = (int) proc.calibrationState();
+    if (st != shownState || proc.calibrationState() == modsync::Calibrator::State::Running)
+        refreshCalibration();
+}
+
+void ModSyncEditor::refreshCalibration()
+{
+    using State = modsync::Calibrator::State;
+    const auto state = proc.calibrationState();
+    shownState = (int) state;
+    calibrateButton.setButtonText (state == State::Running ? "Cancel" : "Calibrate");
+
+    const auto& r = proc.calibrationResult();
+    applyButton.setEnabled (state == State::Done && r.advanceValid);
+    applyButton.setButtonText (proc.calibratedLane() ? "Apply Lane Advance" : "Apply Advance");
+
+    auto ms = [] (double v) { return juce::String (v, 2) + " ms"; };
+    auto stat = [&] (const char* name, const modsync::Stat& st) -> juce::String
+    {
+        if (st.count == 0)
+            return juce::String (name) + "no response\n";
+        return juce::String (name) + ms (st.median) + "  (spread " + ms (st.max - st.min) + ", n=" + juce::String (st.count) + ")\n";
+    };
+
+    juce::String t;
+    switch (state)
+    {
+        case State::Idle:
+            t << "Stop the transport, patch the returns, press Calibrate.\n\n"
+                 "Return A left : mult of the Clock output (loopback)\n"
+                 "Return A right: voice audio\n"
+                 "Return B left : Q960 row CV   (DC-coupled input)\n"
+                 "Return B right: 511AC gate out (DC-coupled input)\n\n"
+                 "Each pulse steps the 568, so press Play once afterwards:\n"
+                 "the start reset puts everything back on step 1.";
+            break;
+        case State::Running:
+            t << "Measuring... " << juce::roundToInt (proc.calibrationProgress() * 100.0) << " %";
+            break;
+        case State::Captured:
+            t << "Analysing...";
+            break;
+        case State::Aborted:
+            t << "Calibration stopped (transport started or cancelled).";
+            break;
+        case State::Done:
+            t << "Pulses sent: " << r.pulsesSent << "\n\n"
+              << "Round trip after each pulse:\n"
+              << stat ("  loopback   ", r.ref)
+              << stat ("  voice      ", r.voice)
+              << stat ("  CV settled ", r.cvSettle)
+              << stat ("  gate opens ", r.gate) << "\n";
+            if (r.advanceValid)
+            {
+                t << "Modular response: " << ms (r.moduleDelayMs) << "\n";
+                if (r.driverErrorKnown)
+                    t << "Unreported interface latency: " << ms (r.driverErrorMs) << "\n";
+                t << "=> " << (proc.calibratedLane() ? "Lane Advance" : "Advance") << " = " << ms (r.suggestedAdvanceMs) << "\n";
+            }
+            else
+            {
+                t << "No advance: need the voice return plus the loopback\n"
+                     "(or the host's round-trip latency).\n";
+            }
+            if (r.voice.count > 0 && r.voice.max - r.voice.min > 1.0)
+                t << "Voice timing spread over 1 ms: check the 568 clock input.\n";
+            t << "\n";
+            if (r.marginValid)
+            {
+                t << "Q960 CV -> gate margin: worst " << ms (r.margin.min) << ", typical " << ms (r.margin.median) << "\n";
+                if (r.suggestedExtraGateDelayMs > 0.0)
+                    t << "=> Gate opens while the CV is still moving.\n"
+                         "   Turn the 511AC delay up by " << ms (r.suggestedExtraGateDelayMs) << ",\n"
+                         "   then calibrate again (the advance changes too).\n";
+                else
+                    t << "=> OK: the CV has settled before every gate.\n";
+            }
+            else
+            {
+                t << "Q960 margin not measured (patch Return B to see it).\n";
+            }
+            break;
+    }
+    resultText.setText (t, juce::dontSendNotification);
+}

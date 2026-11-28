@@ -1,0 +1,74 @@
+#pragma once
+
+#include <juce_audio_processors/juce_audio_processors.h>
+
+#include "Calibrator.h"
+#include "SyncEngine.h"
+
+class ModSyncProcessor final : public juce::AudioProcessor, private juce::Timer
+{
+public:
+    ModSyncProcessor();
+    ~ModSyncProcessor() override;
+
+    void prepareToPlay (double sampleRate, int samplesPerBlock) override;
+    void releaseResources() override {}
+    bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
+    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    using AudioProcessor::processBlock;
+
+    juce::AudioProcessorEditor* createEditor() override;
+    bool hasEditor() const override { return true; }
+
+    const juce::String getName() const override { return JucePlugin_Name; }
+    bool acceptsMidi() const override  { return true; }
+    bool producesMidi() const override { return false; }
+    bool isMidiEffect() const override { return false; }
+    double getTailLengthSeconds() const override { return 0.0; }
+
+    int getNumPrograms() override { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram (int) override {}
+    const juce::String getProgramName (int) override { return {}; }
+    void changeProgramName (int, const juce::String&) override {}
+
+    void getStateInformation (juce::MemoryBlock& destData) override;
+    void setStateInformation (const void* data, int sizeInBytes) override;
+
+    static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
+    juce::AudioProcessorValueTreeState apvts;
+
+    // ---- calibration (message thread) ----
+    bool startCalibration();
+    void cancelCalibration() { calibrator.cancel(); }
+    modsync::Calibrator::State calibrationState() const { return calibrator.state(); }
+    double calibrationProgress() const { return calibrator.progress(); }
+    const modsync::CalibrationResult& calibrationResult() const { return calibrator.result(); }
+    bool calibratedLane() const { return calibrator.config().pulseOutput != modsync::kClock; }
+    void applyCalibration();
+    void setParameterValue (const char* id, float value);
+
+    // ---- status (any thread) ----
+    bool   isPlaying() const noexcept { return playingNow.load(); }
+    bool   isWaitingForPattern() const noexcept { return waiting.load(); }
+    double activeLatencyMs() const noexcept { return latencyMsActive.load(); }
+    bool   latencyChangePending() const;
+
+    static const char* outputNames[modsync::kNumOutputs];
+
+private:
+    static BusesProperties makeBuses();
+    void timerCallback() override;
+    modsync::Settings readSettings() const;
+
+    modsync::SyncEngine engine;
+    modsync::Calibrator calibrator;
+    double sr = 48000.0;
+
+    std::atomic<double> latencyMsActive { 100.0 };
+    std::atomic<bool>   playingNow { false };
+    std::atomic<bool>   waiting { false };
+    std::vector<modsync::NoteEvent> notes;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ModSyncProcessor)
+};

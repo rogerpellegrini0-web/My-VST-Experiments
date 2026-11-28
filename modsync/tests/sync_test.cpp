@@ -1,0 +1,491 @@
+// ModSync tests: the sync engine and calibrator driven by a simulated host, interface and
+// modular rig (568 + Q960 + 511AC + voices). Exits non-zero on failure.
+
+#include "Calibrator.h"
+#include "ModularSim.h"
+#include "SyncEngine.h"
+
+#include <cmath>
+#include <cstdio>
+#include <functional>
+#include <random>
+#include <string>
+#include <vector>
+
+using namespace modsync;
+
+static int failures = 0;
+static int checks = 0;
+
+#define CHECK(cond, ...)                                                        \
+    do {                                                                        \
+        ++checks;                                                               \
+        if (! (cond)) {                                                         \
+            ++failures;                                                         \
+            std::printf ("  FAIL %s:%d: %s -- ", __FILE__, __LINE__, #cond);    \
+            std::printf (__VA_ARGS__);                                          \
+            std::printf ("\n");                                                 \
+        }                                                                       \
+    } while (0)
+
+// ---------------------------------------------------------------------------------------
+struct Harness
+{
+    double sr = 48000.0;
+    int maxBlock = 1024;
+    int block = 256;
+    SyncEngine eng;
+    Calibrator cal;
+    sim::Rig rig;
+    Settings s;
+
+    long long tau = 0;          // process-domain sample index of the next block
+    bool playing = false;
+    double ppq = 0.0, bpm = 120.0;
+    bool looping = false;
+    double loopStart = 0.0, loopEnd = 0.0;
+    long long tauAtPlay = 0;
+    double ppqAtPlay = 0.0;
+
+    std::vector<float> out[kNumOutputs], in[kNumInputs], nextIn[kNumInputs];
+    std::vector<NoteEvent> notes;
+    std::vector<float> laneTrace;   // lane 1 output, every sample
+
+    Harness()
+    {
+        // A pattern: row 0 shifts the Q960 on every step, the voices play sparser rhythms.
+        for (int i = 0; i < 32; ++i)
+        {
+            rig.rows[0][(size_t) i] = true;
+            rig.rows[1][(size_t) i] = i % 2 == 0;
+            rig.rows[2][(size_t) i] = i % 4 == 0;
+            rig.rows[3][(size_t) i] = i % 4 == 3;
+        }
+    }
+
+    void init()
+    {
+        rig.sr = sr;
+        rig.init();
+        eng.prepare (sr, maxBlock);
+        eng.setSettings (s);
+        cal.prepare (sr);
+        for (auto& o : out) o.assign ((size_t) maxBlock, 0.0f);
+        for (auto& i : in) i.assign ((size_t) maxBlock, 0.0f);
+        for (auto& i : nextIn) i.assign ((size_t) maxBlock, 0.0f);
+    }
+
+    double sps() const { return sr * 60.0 / bpm / s.stepsPerBeat; }   // samples per step
+
+    void play (double fromPpq)
+    {
+        playing = true;
+        ppq = fromPpq;
+        tauAtPlay = tau;
+        ppqAtPlay = fromPpq;
+    }
+
+    void runBlock (int n)
+    {
+        Transport t { playing, ppq, bpm, looping, loopStart, loopEnd };
+        const float* ins[kNumInputs];
+        for (int c = 0; c < kNumInputs; ++c) ins[c] = in[c].data();
+        cal.processBlock (eng, ins, kNumInputs, n, playing);
+
+        float* outs[kNumOutputs];
+        for (int c = 0; c < kNumOutputs; ++c) outs[c] = out[c].data();
+        eng.process (t, notes.data(), (int) notes.size(), outs, kNumOutputs, n);
+        notes.clear();
+
+        for (int i = 0; i < n; ++i)
+        {
+            const float o[4] = { out[kClock][(size_t) i], out[kReset][(size_t) i], out[kRun][(size_t) i], out[kBar][(size_t) i] };
+            float r[4];
+            rig.tick (o, r);
+            for (int c = 0; c < kNumInputs; ++c) nextIn[c][(size_t) i] = r[c];
+            laneTrace.push_back (out[kLane1][(size_t) i]);
+        }
+        // What came back during this period is the next block's input (one buffer of delay,
+        // as with a real driver).
+        for (int c = 0; c < kNumInputs; ++c) std::swap (in[c], nextIn[c]);
+
+        if (playing)
+        {
+            ppq += n * bpm / 60.0 / sr;
+            if (looping && ppq >= loopEnd)
+                ppq = loopStart + (ppq - loopEnd);
+        }
+        tau += n;
+    }
+
+    void runSamples (long long total, std::function<int()> blockSize = {})
+    {
+        long long done = 0;
+        while (done < total)
+        {
+            int n = blockSize ? blockSize() : block;
+            n = (int) std::min<long long> (n, total - done);
+            runBlock (n);
+            done += n;
+        }
+    }
+
+    // Where the 568 should play step k (hardware time), for a run started with play().
+    double expectedHw (long long step) const
+    {
+        const double stepPpq = (double) step / s.stepsPerBeat;
+        const double tauStep = tauAtPlay + (stepPpq - ppqAtPlay) * 60.0 / bpm * sr;
+        return tauStep + eng.latencySamples() - s.advanceMs * sr / 1000.0 + rig.outLatency + rig.respond568;
+    }
+
+    // Where a gate opened at hardware time `hw` ends up in a Cubase recording, in samples
+    // from the song start, given the round trip the driver reports.
+    double recorded (long long hw, double reportedRoundTrip) const
+    {
+        const double tauIn = (double) hw + rig.inLatency + block;
+        const double songZeroTau = tauAtPlay - ppqAtPlay * 60.0 / bpm * sr;
+        return tauIn - songZeroTau - eng.latencySamples() - reportedRoundTrip;
+    }
+
+    // Stop the transport and let everything already scheduled reach the rig.
+    void stopAndFlush()
+    {
+        playing = false;
+        runSamples ((long long) (eng.latencySamples() + rig.outLatency + sr * 0.05));
+    }
+
+    bool calibrate (CalibrationConfig c)
+    {
+        if (! cal.start (c))
+            return false;
+        for (int i = 0; i < 2000 && cal.state() == Calibrator::State::Running; ++i)
+            runBlock (block);
+        if (cal.state() != Calibrator::State::Captured)
+            return false;
+        cal.analyse();
+        return cal.state() == Calibrator::State::Done;
+    }
+};
+
+static const char* name = "";
+static void section (const char* n) { name = n; std::printf ("%s\n", n); }
+
+// ---------------------------------------------------------------------------------------
+static void testCalibrateAndStartOnGrid()
+{
+    section ("calibration -> start at bar 1 lands on the grid, step 1 first");
+    Harness h;
+    h.rig.gateDelayMs = 8.0;
+    h.init();
+
+    const double reported = h.rig.outLatency + h.rig.inLatency + h.block;   // honest driver
+    CalibrationConfig c;
+    c.reportedRoundTripMs = reported * 1000.0 / h.sr;
+    CHECK (h.calibrate (c), "calibration did not complete");
+    const auto& r = h.cal.result();
+    std::printf ("  ref %.3f ms, voice %.3f ms (n=%d), module %.3f ms, advance %.3f ms, driver error %.3f ms\n",
+                 r.ref.median, r.voice.median, r.voice.count, r.moduleDelayMs, r.suggestedAdvanceMs, r.driverErrorMs);
+    CHECK (r.advanceValid, "no advance");
+    CHECK (std::abs (r.ref.median - reported * 1000.0 / h.sr) < 0.05, "loopback %.3f", r.ref.median);
+    CHECK (std::abs (r.driverErrorMs) < 0.05, "driver error %.3f", r.driverErrorMs);
+    // 568 response (20 samples) + 511AC 8 ms + a bit of envelope attack
+    const double modular = (h.rig.respond568 * 1000.0 / h.sr) + h.rig.gateDelayMs;
+    CHECK (r.moduleDelayMs > modular - 0.05 && r.moduleDelayMs < modular + 0.4, "module %.3f vs %.3f", r.moduleDelayMs, modular);
+
+    // Apply and play from bar 1.
+    h.s.advanceMs = r.suggestedAdvanceMs;
+    h.eng.setSettings (h.s);
+    h.rig.clocks.clear();
+    h.rig.voiceGateOn[0].clear();
+    h.rig.stageAtGate[0].clear();
+    h.runSamples (4800);
+    h.play (0.0);
+    h.runSamples ((long long) (h.sps() * 20));
+
+    CHECK (! h.rig.clocks.empty() && h.rig.clocks[0].index == 0, "first step played was %d",
+           h.rig.clocks.empty() ? -99 : h.rig.clocks[0].index);
+    CHECK (h.rig.clocks.size() >= 16, "clocks %zu", h.rig.clocks.size());
+    for (size_t i = 0; i < 16 && i < h.rig.clocks.size(); ++i)
+        CHECK (h.rig.clocks[i].index == (int) i, "step %zu played index %d", i, h.rig.clocks[i].index);
+
+    // Voice 1 plays even steps: each gate must land on the grid in the recording.
+    const auto& g = h.rig.voiceGateOn[0];
+    CHECK (g.size() >= 8, "voice gates %zu", g.size());
+    double worst = 0.0;
+    for (size_t i = 0; i < g.size() && i < 8; ++i)
+    {
+        const double rec = h.recorded (g[i], reported);
+        const double grid = (double) (2 * i) * h.sps();
+        worst = std::max (worst, std::abs (rec - grid) * 1000.0 / h.sr);
+    }
+    std::printf ("  worst recorded gate error %.3f ms\n", worst);
+    CHECK (worst < 0.3, "recorded gates off the grid by %.3f ms", worst);
+
+    // Q960 was reset to its last stage, so the first shift lands on stage 1 together
+    // with the first gate.
+    CHECK (! h.rig.stageAtGate[0].empty() && h.rig.stageAtGate[0][0] == 0, "first gate on stage %d",
+           h.rig.stageAtGate[0].empty() ? -1 : h.rig.stageAtGate[0][0] + 1);
+}
+
+static void testDriverErrorIsFound()
+{
+    section ("calibration finds latency the driver does not report");
+    Harness h;
+    h.init();
+    const double honest = h.rig.outLatency + h.rig.inLatency + h.block;
+    const double reported = honest - 96;    // driver under-reports by 2 ms
+    CalibrationConfig c;
+    c.reportedRoundTripMs = reported * 1000.0 / h.sr;
+    CHECK (h.calibrate (c), "calibration did not complete");
+    const auto& r = h.cal.result();
+    CHECK (r.driverErrorKnown && std::abs (r.driverErrorMs - 2.0) < 0.05, "driver error %.3f", r.driverErrorMs);
+    CHECK (std::abs (r.suggestedAdvanceMs - (r.moduleDelayMs + 2.0)) < 0.05, "advance %.3f", r.suggestedAdvanceMs);
+
+    h.s.advanceMs = r.suggestedAdvanceMs;
+    h.eng.setSettings (h.s);
+    h.rig.voiceGateOn[0].clear();
+    h.runSamples (4800);
+    h.play (0.0);
+    h.runSamples ((long long) (h.sps() * 10));
+    const auto& g = h.rig.voiceGateOn[0];
+    CHECK (! g.empty(), "no gates");
+    if (! g.empty())
+    {
+        const double err = std::abs (h.recorded (g[0], reported)) * 1000.0 / h.sr;
+        CHECK (err < 0.3, "first gate %.3f ms off", err);
+    }
+}
+
+static void testMargin()
+{
+    section ("Q960 margin: CV must settle before the delayed gate opens");
+    for (double delay : { 1.0, 8.0 })
+    {
+        Harness h;
+        h.rig.gateDelayMs = delay;
+        h.init();
+        CalibrationConfig c;
+        CHECK (h.calibrate (c), "calibration did not complete");
+        const auto& r = h.cal.result();
+        std::printf ("  511AC %.1f ms: CV starts %.2f, settles %.2f ms, gate %.2f ms, margin min %.2f ms, add %.2f ms\n",
+                     delay, r.cvStart.median, r.cvSettle.median, r.gate.median, r.margin.min, r.suggestedExtraGateDelayMs);
+        CHECK (r.marginValid, "no margin measured");
+        if (delay < 2.0)
+        {
+            CHECK (r.margin.min < 0.0, "expected the gate to open while the CV still moves");
+            // following the advice must give at least the target margin
+            const double fixed = r.margin.min + r.suggestedExtraGateDelayMs;
+            CHECK (std::abs (fixed - c.targetMarginMs) < 0.05, "after fix %.3f", fixed);
+            CHECK (r.suggestedExtraGateDelayMs > 4.0 && r.suggestedExtraGateDelayMs < 8.0, "extra %.2f", r.suggestedExtraGateDelayMs);
+        }
+        else
+        {
+            CHECK (r.margin.min > c.targetMarginMs, "margin %.2f", r.margin.min);
+            CHECK (r.suggestedExtraGateDelayMs == 0.0, "extra %.2f", r.suggestedExtraGateDelayMs);
+        }
+    }
+}
+
+static void testMidSongStart (ChaseMode mode)
+{
+    section (mode == ChaseMode::Burst ? "start mid-pattern, burst chase" : "start mid-pattern, wait for pattern");
+    Harness h;
+    h.s.chase = mode;
+    h.init();
+    h.runSamples (4800);
+    h.play (1.25);                      // step 5 of 16
+    h.runSamples ((long long) (h.sps() * 14));
+
+    if (mode == ChaseMode::Burst)
+    {
+        // reset, chase 0..4, then step 5 exactly on time
+        CHECK (h.rig.clocks.size() >= 6, "clocks %zu", h.rig.clocks.size());
+        bool found = false;
+        for (const auto& c : h.rig.clocks)
+            if (std::abs (c.hw - h.expectedHw (5)) <= 1)
+            {
+                found = true;
+                CHECK (c.index == 5, "on-time clock played %d", c.index);
+            }
+        CHECK (found, "no clock at step 5");
+        for (int k = 6; k <= 15; ++k)
+            for (const auto& c : h.rig.clocks)
+                if (std::abs (c.hw - h.expectedHw (k)) <= 1)
+                    CHECK (c.index == k, "step %d played %d", k, c.index);
+    }
+    else
+    {
+        CHECK (! h.rig.clocks.empty(), "nothing played");
+        if (! h.rig.clocks.empty())
+        {
+            CHECK (h.rig.clocks[0].index == 0, "first played %d", h.rig.clocks[0].index);
+            CHECK (std::abs (h.rig.clocks[0].hw - h.expectedHw (16)) <= 1, "first clock at %.1f, want %.1f",
+                   (double) h.rig.clocks[0].hw, h.expectedHw (16));
+        }
+    }
+}
+
+static void testCycleLoop()
+{
+    section ("cycle loop: every pass starts on the right step, nothing doubled or lost");
+    {
+        Harness h;                     // loop bar 1 (one 16-step pattern)
+        h.looping = true; h.loopStart = 0.0; h.loopEnd = 4.0;
+        h.init();
+        h.runSamples (4800);
+        h.play (0.0);
+        h.runSamples ((long long) (h.sps() * 16 * 5 + h.sps() * 0.5));
+        h.stopAndFlush();
+        CHECK (h.rig.clocks.size() == 16 * 5 + 1, "clocks %zu", h.rig.clocks.size());
+        for (size_t i = 0; i < h.rig.clocks.size(); ++i)
+            CHECK (h.rig.clocks[i].index == (int) (i % 16), "clock %zu index %d", i, h.rig.clocks[i].index);
+        for (size_t i = 1; i < h.rig.clocks.size(); ++i)
+        {
+            const double d = (double) (h.rig.clocks[i].hw - h.rig.clocks[i - 1].hw);
+            CHECK (std::abs (d - h.sps()) <= 1.0, "interval %zu = %.1f", i, d);
+        }
+        CHECK (h.rig.resets.size() == 6, "resets %zu", h.rig.resets.size());
+    }
+    {
+        Harness h;                     // loop beats 2-3: steps 4..11, mid-pattern
+        h.looping = true; h.loopStart = 1.0; h.loopEnd = 3.0;
+        h.init();
+        h.runSamples (4800);
+        h.play (1.0);
+        h.runSamples ((long long) (h.sps() * 8 * 4 + h.sps() * 0.5));
+        h.stopAndFlush();
+        // after every reset: chase 0..3, then 4..11
+        int passes = 0;
+        for (size_t i = 0; i < h.rig.clocks.size(); ++i)
+            if (h.rig.clocks[i].index == 4)
+            {
+                ++passes;
+                for (int k = 0; k < 8 && i + (size_t) k < h.rig.clocks.size(); ++k)
+                    CHECK (h.rig.clocks[i + (size_t) k].index == 4 + k, "pass %d step %d = %d", passes, k,
+                           h.rig.clocks[i + (size_t) k].index);
+                if (i + 1 < h.rig.clocks.size())
+                {
+                    const double d = (double) (h.rig.clocks[i + 1].hw - h.rig.clocks[i].hw);
+                    CHECK (std::abs (d - h.sps()) <= 1.0, "pass %d interval %.1f", passes, d);
+                }
+            }
+        CHECK (passes == 5, "passes %d", passes);
+    }
+}
+
+static void testResetIsFirstStep()
+{
+    section ("sequencer whose reset plays step 1");
+    Harness h;
+    h.rig.resetIsFirstStep = true;
+    h.s.startMode = StartMode::ResetIsFirstStep;
+    h.init();
+    h.runSamples (4800);
+    h.play (0.0);
+    h.runSamples ((long long) (h.sps() * 17.5));
+    h.stopAndFlush();
+    CHECK (h.rig.clocks.size() == 18, "clocks %zu", h.rig.clocks.size());
+    for (size_t i = 0; i < h.rig.clocks.size(); ++i)
+    {
+        CHECK (h.rig.clocks[i].index == (int) (i % 16), "step %zu played %d", i, h.rig.clocks[i].index);
+        CHECK (std::abs (h.rig.clocks[i].hw - h.expectedHw ((long long) i)) <= 1, "step %zu late by %.1f", i,
+               h.rig.clocks[i].hw - h.expectedHw ((long long) i));
+    }
+}
+
+static void testJitterFreeWithOddBlocksAndTempoChange()
+{
+    section ("random block sizes and a tempo change: every clock sample-accurate");
+    Harness h;
+    h.init();
+    std::mt19937 rng (7);
+    std::uniform_int_distribution<int> dist (17, 1024);
+    h.runSamples (4800);
+    h.play (0.0);
+    h.runSamples ((long long) (h.sps() * 32), [&] { return dist (rng); });
+    CHECK (h.rig.clocks.size() >= 31, "clocks %zu", h.rig.clocks.size());
+    double worst = 0.0;
+    for (size_t i = 0; i < h.rig.clocks.size(); ++i)
+        worst = std::max (worst, std::abs (h.rig.clocks[i].hw - h.expectedHw ((long long) i)));
+    CHECK (worst <= 1.0, "worst clock error %.1f samples", worst);
+
+    // tempo change: 120 -> 97 bpm; clocks keep following the song position
+    const size_t before = h.rig.clocks.size();
+    const double ppqNow = h.ppq;
+    h.bpm = 97.0;
+    h.tauAtPlay = h.tau;
+    h.ppqAtPlay = ppqNow;
+    h.runSamples ((long long) (h.sps() * 16), [&] { return dist (rng); });
+    const long long firstStep = (long long) std::ceil (ppqNow * 4 - 1e-6);
+    double worst2 = 0.0;
+    for (size_t i = before; i < h.rig.clocks.size(); ++i)
+    {
+        const long long k = firstStep + (long long) (i - before);
+        worst2 = std::max (worst2, std::abs (h.rig.clocks[i].hw - h.expectedHw (k)));
+        CHECK (h.rig.clocks[i].index == (int) (k % 16), "index %d at step %lld", h.rig.clocks[i].index, k);
+    }
+    // the clocks in flight at the change were scheduled at the old tempo: allow those
+    CHECK (worst2 <= 2.0, "worst clock error after tempo change %.1f samples", worst2);
+}
+
+static void testLanes()
+{
+    section ("MIDI lanes: advance, gate length, retrigger");
+    Harness h;
+    h.s.laneAdvanceMs = 3.0;
+    h.init();
+    h.runSamples (h.block * 4);
+    const long long t0 = h.tau;
+    h.notes.push_back ({ 100, 0, true });
+    h.runBlock (h.block);
+    h.runSamples (h.block * 10);
+    h.notes.push_back ({ 10, 0, true });        // overlapping note: retrigger
+    h.runBlock (h.block);
+    const long long t1 = h.tau - h.block;
+    h.runSamples (h.block * 10);
+    h.notes.push_back ({ 0, 0, false });
+    h.notes.push_back ({ 0, 0, false });
+    h.runBlock (h.block);
+    const long long t2 = h.tau - h.block;
+    h.runSamples (h.block * 40);
+
+    const long long d = h.eng.latencySamples() - 144;   // 3 ms early
+    const auto& tr = h.laneTrace;
+    auto at = [&] (long long i) { return i >= 0 && i < (long long) tr.size() ? tr[(size_t) i] : -1.0f; };
+    CHECK (at (t0 + 100 + d - 1) == 0.0f && at (t0 + 100 + d) == 1.0f, "gate on edge");
+    CHECK (at (t1 + 10 + d) == 0.0f && at (t1 + 10 + d + 47) == 0.0f && at (t1 + 10 + d + 48) == 1.0f, "retrigger gap");
+    CHECK (at (t2 + d - 1) == 1.0f && at (t2 + d) == 0.0f, "gate off edge");
+}
+
+static void testOnsetDetector()
+{
+    section ("onset detector: sub-sample accurate on a noisy ramp");
+    std::vector<float> x (4000, 0.0f);
+    std::mt19937 rng (3);
+    std::normal_distribution<float> n (0.0f, 0.002f);
+    for (auto& v : x) v = n (rng);
+    for (int i = 1500; i < 4000; ++i) x[(size_t) i] += std::min (1.0f, (i - 1500) / 48.0f) * 0.5f;
+    double onset = 0.0;
+    CHECK (Calibrator::findOnset (x.data(), (long long) x.size(), 1000, 960, 2000, onset), "not found");
+    // 10 % of the 0.5 peak is reached 4.8 samples into the ramp
+    CHECK (std::abs (onset - 504.8) < 1.0, "onset %.2f", onset);
+    std::vector<float> quiet (4000, 0.0f);
+    CHECK (! Calibrator::findOnset (quiet.data(), 4000, 1000, 960, 2000, onset), "found silence");
+}
+
+int main()
+{
+    testOnsetDetector();
+    testCalibrateAndStartOnGrid();
+    testDriverErrorIsFound();
+    testMargin();
+    testMidSongStart (ChaseMode::Burst);
+    testMidSongStart (ChaseMode::WaitForPattern);
+    testCycleLoop();
+    testResetIsFirstStep();
+    testJitterFreeWithOddBlocksAndTempoChange();
+    testLanes();
+
+    std::printf ("\n%d checks, %d failed\n", checks, failures);
+    return failures == 0 ? 0 : 1;
+}

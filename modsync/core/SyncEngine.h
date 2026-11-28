@@ -1,0 +1,182 @@
+#pragma once
+
+// ModSync sync engine: framework-independent, real-time safe after prepare().
+//
+// Turns the host transport (play/stop, song position, tempo, cycle loop) and MIDI notes
+// into sample-accurate pulses and gates on audio outputs, which a DC-coupled (or, for
+// short triggers, any) audio interface sends to the modular.
+//
+// Timing model
+// ------------
+// The plugin reports a fixed latency L (the "latency budget") to the host. The host
+// delays every other track by L, so anything we write with an internal delay of exactly
+// L lines up with the rest of the project. We write the sequencer outputs with a delay
+// of L - A instead, so they leave A milliseconds *early* ("advance"). A is what the
+// calibration measures: the time the modular needs from a clock edge to sound
+// (568 response + gate delay + envelope attack, plus any interface latency the driver
+// does not report).
+//
+// The rest of the budget (L - A) is "look-back" room: on start or on a cycle jump we
+// can still place a reset, and if needed a burst of chase clocks, *before* the first
+// clock, even though the host only told us about the start in this very block.
+
+#include <array>
+#include <cstdint>
+#include <vector>
+
+namespace modsync
+{
+
+enum Output : int
+{
+    kClock = 0,   // one pulse per step                -> 568 clock in
+    kReset,       // reset before the first clock        -> 568A row resets + Q960 last-stage trigger
+    kRun,         // high while the transport runs       -> optional (start/stop inputs, VCA mute)
+    kBar,         // pulse on every pattern start        -> optional (re-sync, scope, other sequencers)
+    kLane1,       // MIDI channel 1..4 -> gate/trigger lanes played straight from the DAW
+    kLane2,
+    kLane3,
+    kLane4,
+    kNumOutputs
+};
+
+constexpr int kNumLanes = 4;
+
+enum class StartMode
+{
+    ResetThenClock,     // reset arms step 1; the first clock plays step 1 (most sequencers)
+    ResetIsFirstStep    // reset jumps onto step 1 itself; the next clock goes to step 2
+};
+
+enum class ChaseMode
+{
+    WaitForPattern,     // started mid-pattern: hold the clock until the next pattern start
+    Burst               // started mid-pattern: reset, then fast clocks up to the right step
+};
+
+enum class LaneMode { Gate, Trigger };
+
+struct Settings
+{
+    double latencyBudgetMs   = 100.0;   // reported to the host; change only while stopped
+    double advanceMs         = 0.0;     // sequencer group (clock/reset/run/bar): + = earlier
+    double laneAdvanceMs     = 0.0;     // MIDI lanes: + = earlier
+    std::array<double, kNumOutputs> trimMs {};   // extra per-output advance (reset follows clock)
+
+    int    stepsPerBeat      = 4;       // 4 = 1/16 notes
+    int    patternSteps      = 16;      // pattern length, counted from bar 1
+    double pulseMs           = 5.0;     // clock / reset / bar / trigger width
+    float  level             = 1.0f;    // output level of a high pulse or gate (full scale = 1)
+
+    StartMode startMode      = StartMode::ResetThenClock;
+    double resetLeadMs       = 2.0;     // reset precedes the first clock by this much
+    ChaseMode chase          = ChaseMode::Burst;
+    double chaseIntervalMs   = 2.0;     // spacing of burst clocks
+    bool   resetOnStop       = false;
+    bool   resyncEachPattern = false;   // send a reset before every pattern start too
+
+    std::array<LaneMode, kNumLanes> laneMode { LaneMode::Gate, LaneMode::Gate, LaneMode::Gate, LaneMode::Gate };
+    double retriggerGapMs    = 1.0;     // gate drops this long for an overlapping note-on
+};
+
+struct Transport
+{
+    bool   playing      = false;
+    double ppq          = 0.0;      // song position of the first sample in the block, in beats
+    double bpm          = 120.0;
+    bool   looping      = false;
+    double loopStartPpq = 0.0;
+    double loopEndPpq   = 0.0;
+};
+
+struct NoteEvent
+{
+    int  sampleOffset = 0;
+    int  lane         = 0;      // 0..kNumLanes-1
+    bool on           = true;
+    bool allOff       = false;  // all-notes-off / panic: drop the gate whatever is held
+};
+
+class SyncEngine
+{
+public:
+    void prepare (double sampleRate, int maxBlockSize);
+    void reset();                               // clears all state and pending events
+
+    void setSettings (const Settings& s);       // call before process(), on the audio thread
+    const Settings& settings() const noexcept { return cfg; }
+
+    int latencySamples() const noexcept { return latency; }
+    static int latencySamplesFor (double latencyBudgetMs, double sampleRate);
+
+    // out[ch] may be nullptr for outputs the host did not enable.
+    void process (const Transport& t, const NoteEvent* notes, int numNotes,
+                  float* const* out, int numOutputs, int numSamples);
+
+    // Absolute output sample index of the first sample of the next/current block. The
+    // calibrator uses this to relate pulses it emits to what comes back on the inputs.
+    int64_t outputTime() const noexcept { return outBase; }
+
+    // Calibration: put a pulse on `output` at `sampleOffset` inside the coming block,
+    // with no delay at all. Returns its absolute output time. Call before process().
+    int64_t emitTestPulse (int output, int sampleOffset, double widthMs);
+
+    // Status for the UI (approximate, any thread).
+    bool    isWaitingForPattern() const noexcept { return pendingStart && waitingForPattern; }
+    int64_t lastClockedStep() const noexcept { return lastStep; }
+    int     droppedEvents() const noexcept { return dropped; }
+
+private:
+    enum class EvType : uint8_t { Pulse, GateOn, GateOff };
+    struct Event
+    {
+        int64_t time;
+        int32_t width;      // pulses only
+        uint8_t out;
+        EvType  type;
+    };
+
+    void push (int out, EvType type, int64_t time, int width = 0);
+    void render (float* const* out, int numOutputs, int numSamples);
+
+    int  ms (double milliseconds) const;
+    int  delayFor (int out) const;
+    int  pulseWidth() const { return ms (cfg.pulseMs) > 0 ? ms (cfg.pulseMs) : 1; }
+
+    void startAt (int sampleOffset, double ppq);
+    void stopAt (int sampleOffset);
+    void runSegment (int start, int end, double ppqAtStart, double ppqPerSample);
+    void onStep (int64_t step, int sampleOffset);
+    int  phaseOf (int64_t step) const;
+
+    Settings cfg;
+    double   sr = 48000.0;
+    int      latency = 4800;
+    int      maxBlock = 512;
+
+    std::vector<Event> events;      // sorted by time; capacity fixed in prepare()
+    size_t   eventCapacity = 0;
+    int      dropped = 0;
+
+    int64_t  outBase = 0;           // absolute output sample of the current block start
+
+    // per-output render state
+    std::array<bool, kNumOutputs>    gateHigh {};
+    std::array<int64_t, kNumOutputs> pulseEnd {};
+
+    // transport state
+    bool     wasPlaying = false;
+    double   expectedPpq = 0.0;
+    bool     pendingStart = false;
+    bool     waitingForPattern = false;
+    int64_t  startStep = 0;
+    int      chaseCount = 0;
+    bool     suppressStartClock = false;
+    bool     running = false;       // sequence started (clocks flowing)
+    int64_t  lastStep = -1;
+
+    // lanes
+    std::array<int, kNumLanes> held {};
+};
+
+} // namespace modsync

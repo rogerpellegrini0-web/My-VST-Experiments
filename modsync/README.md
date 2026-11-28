@@ -1,0 +1,211 @@
+# ModSync: Cubase → modular sync for the Moon 568 / Q960 rig
+
+ModSync is a VST3 instrument that makes Cubase the clock for the modular. It sends
+clock, reset and gates as **sample-accurate pulses on audio outputs**, so nothing goes
+through MIDI. It also listens to what comes back from the modular and works out the
+timing offsets for you.
+
+It covers the three problems:
+
+| Problem | Cause | Fix |
+|---|---|---|
+| 1. Latency and jitter | MIDI clock → 553 adds USB/MIDI jitter (~1 ms) and a latency nobody compensates | Clock is an audio pulse, accurate to the sample. Cubase delay compensation plus a **calibrated Advance** puts the modular's sound on the grid |
+| 2. First step skipped on start | The sequencer is sitting on step 1 and the first clock moves it to step 2. Or a stale state is left over from the last stop | Every start, and every cycle-loop jump, sends a **Reset a few ms before the first clock**. That clock then plays step 1. Starting in mid-pattern works too: the plugin either chases or waits for the next pattern start |
+| 3. Q960 CV still moving when the gate opens | The 568 row that shifts the Q960 and the rows that gate the voices fire together. The Q960 needs a few ms to change and settle, but the envelope opens at once | Put the voice gates through the **511AC gate delay** so they open a few ms later. Calibration measures the CV settling time and tells you how much delay to set |
+
+![ModSync editor](docs/editor.png)
+
+---
+
+## 1. The patch
+
+```
+ PC / Cubase ── DC-coupled audio interface (ES-8/ES-9/ES-6 class is ideal)
+   OUT 1  Clock ──┬────────────────────────────► 568  CLOCK IN
+                  └── (passive mult) ──────────► IN 1   (loopback reference)
+   OUT 2  Reset ──┬────────────────────────────► 568A RESET 1..4 (mult to all four rows)
+                  └────────────────────────────► Q960 TRIGGER input of its LAST stage used (stage 8)
+   OUT 3  Run   ── optional (scope, a VCA "mute when stopped", other modules' run input)
+   OUT 4  Bar   ── optional (pulse at each pattern start)
+
+ 568 row A (the "shift row") ──────────────────► Q960 SHIFT IN
+ 568 row B ──► 511AC in 1 ──► 511AC out 1 ──┬──► Voice 1 ADSR gate
+                                            └──► IN 4   (calibration: gate timing)
+ 568 row C ──► 511AC in 2 ──► 511AC out 2 ─────► Voice 2 ADSR gate
+ 568 row D ──► 511AC in 3 ──► 511AC out 3 ─────► Voice 3 ADSR gate
+
+ Q960 row 1 CV ──┬─► Voice 1 VCO 1V/oct
+                 └─► IN 3   (calibration: CV settling, needs a DC-coupled input)
+ Q960 row 2 CV ────► Voice 2 VCO 1V/oct
+ Q960 row 3 CV ────► Voice 3 VCO 1V/oct
+
+ Voice mix out ────► IN 2   (voice audio: calibration + your recording)
+```
+
+How it plays:
+
+* **One clock, one master.** Cubase → ModSync → 568 clock. Everything else follows
+  the 568. The Q960's own oscillator stays stopped: the 568 shift row steps it.
+* **Q960 = the notes, 568 = the rhythm.** On each step where the shift row has a
+  trigger, the Q960 moves to its next stage. Its three rows give the pitches for
+  voices 1–3 (melody, harmony, bass, or a chord), and 568 rows B–D decide which
+  voices sound on that step. Put a shift trigger on every step where *any* voice plays a
+  new note. If one voice should hold its pitch while another moves, give the held
+  voice's row the same value on both stages.
+* **The 511AC is the timing fix.** Its four channels delay rows B–D (one spare) by a
+  few ms. The Q960 has then finished moving before the envelopes open. Start at about
+  5 ms and let calibration set the exact amount. The 511AC handles roughly 1 ms to
+  20 s, so you need the low end of the knob. The calibration readout makes that easy
+  to set.
+* **Reset to the *last* stage of the Q960.** This is the trick that keeps the Q960 in
+  step: the reset puts it on stage 8, so the very first shift (step 1 of the 568) moves
+  it to stage 1, on the same step as the first voice gate. If you use fewer stages,
+  patch Reset into the trigger input of the last stage you use.
+* **553:** off clock duty. Its MIDI-clock path is what caused problem 1. Keep it for
+  other jobs or as a spare.
+* **567:** keep using it to store and recall your 568 setups. ModSync doesn't need it.
+
+### Interface notes
+
+* Outputs must reach **≥ 3 V with a fast rise** for the Q960's shift/trigger inputs
+  (Q960 datasheet). At *Output Level* 100 % a DC-coupled modular interface gives
+  +10 V. Most line outputs give about 5–8 V at full scale, which is enough.
+* **AC-coupled interfaces** still pass the short Clock, Reset and Bar pulses (5 ms).
+  *Run* and MIDI lanes in *Gate* mode need DC coupling. Use *Trigger* mode on an
+  AC-coupled interface.
+* The **CV calibration input (IN 3)** must be DC-coupled. The others can be AC-coupled.
+
+---
+
+## 2. Cubase setup
+
+1. Add **ModSync** on an instrument track. In the instrument's output menu, activate
+   the outputs you use (*Clock*, *Reset*, …). Each one is a mono output.
+2. In *Studio → Audio Connections → Outputs*, make a mono output bus for each interface
+   output you patched. Route each ModSync output channel straight to its bus, with the
+   fader at 0 dB and no inserts. Keep them out of your main mix.
+3. Return tracks: one stereo audio track with input = interface IN 1/IN 2 → send it
+   to ModSync's side-chain **Return A** (left = loopback, right = voice). If you patched
+   IN 3/IN 4, make a second one for **Return B** (left = Q960 CV, right = gate). Turn
+   on *Monitor* on these tracks so they reach the plugin while stopped. Your normal
+   recording track for the modular can use IN 2 as usual.
+4. Optional: put MIDI parts on channels 1–4 of the ModSync track to drive
+   Lanes 1–4 (outputs 5–8) straight from the DAW (see §5).
+5. Keep *Constrain Delay Compensation* off while playing back.
+
+**About the latency:** ModSync reports a fixed latency (the *Latency Budget*, 100 ms by
+default) so that it can send things *before* their time. Cubase compensates by
+pre-reading playback, so tracks don't sound later. You only change the budget while
+stopped: the new value takes effect at the next stop.
+
+---
+
+## 3. Calibration
+
+1. Stop the transport. Set the 511AC to about 5 ms. Set the voice envelopes to a
+   fairly short release so each note ends within about 100 ms.
+2. Press **Calibrate**. ModSync sends 24 clock pulses, 250 ms apart. The 568 steps
+   through its pattern and the voices play whichever steps are set.
+3. Read the result:
+   * **Loopback / voice:** the round trip of each, with its spread. A spread over 1 ms
+     on the voice means the 568 is catching the clock unreliably. Check the pulse width
+     and level.
+   * **Advance:** press **Apply Advance**. This is how early the clock has to leave so
+     the voice sounds on the grid. It covers the 568's response, the 511AC delay, the
+     envelope attack, and any interface latency the driver doesn't report.
+   * **Q960 CV → gate margin:** if it says *"Gate opens while the CV is still moving"*,
+     turn the 511AC up by the amount shown and **calibrate again**. More gate delay also
+     means more Advance.
+4. Press Play once. The start reset puts the 568 and the Q960 back on step 1.
+
+*Host Round Trip* (optional): enter the input + output latency shown under
+*Studio Setup → Audio System*. ModSync then also measures the latency your driver does
+*not* report and adds it to the Advance. Your recordings then land on the grid, not
+just what you hear. Leave it at "unknown" and only the modular's own delay is used:
+what you hear is in time, and recordings can be off by whatever the driver
+mis-reports.
+
+To calibrate the MIDI lanes instead, set *Calibrate Through* to *Lane 1* and patch
+Lane 1 to a voice gate. The result goes to *Lane Advance*.
+
+---
+
+## 4. What happens on start, stop and loop
+
+| Situation | What ModSync sends |
+|---|---|
+| Play from a pattern start (e.g. bar 1) | Reset (`Reset Lead` before the clock, 4 ms), then the clock: step 1 plays on the downbeat |
+| Play from mid-pattern, *Chase* | Reset, then a burst of fast clocks (every `Chase Interval`, 2 ms) up to the right step, then the clock on time. The shift row chases the Q960 along with it. Voices can give a short blip during the burst |
+| Play from mid-pattern, *Wait* | Holds the clock until the next pattern start, then starts cleanly |
+| Cycle loop jumps back | Same as a start at the loop's start. The reset is placed *before* the jump using the latency budget, so the loop's first step is never late |
+| Stop | Clock stops and Run goes low. With *Reset On Stop*, also a reset |
+| *Reset Every Pattern* | Also re-sends the reset before every pattern start, so a missed clock can never leave the rig out of step for more than one pattern |
+
+* *Pattern Length* is counted from bar 1 at the *Clock Resolution* (16 × 1/16 = one
+  bar). Set it to the 568 row length you use (up to 32). It only matters for
+  mid-pattern starts, loops that don't start on a pattern boundary, and the Bar output.
+  With rows of different lengths, start from bar 1 or use *Wait*.
+* *Start Behaviour*: most sequencers go to step 1 on the first clock after a reset.
+  That is the default. If your 568 instead *jumps onto step 1 at the reset* (you'd hear
+  step 2 first), switch to *Reset plays step 1*.
+* The reset pulse is kept shorter than `Reset Lead`, so it is over before the first
+  clock arrives. Many sequencers ignore clocks while reset is held high.
+
+---
+
+## 5. The MIDI lanes (the DAW-driven option)
+
+Lanes 1–4 (outputs 5–8) turn notes on MIDI channels 1–4 into gates or triggers. Each
+lane has its own *Trim*, and *Lane Advance* applies to all of them. You can use them
+for extra voices programmed in Cubase. They also give you a way to drive the Q960
+without the 568: Lane 1 in *Trigger* mode → Q960 shift with *Lane 1 Trim* = +6 ms,
+and Lanes 2–4 as gates. The shift then leaves 6 ms ahead of the gates and the 511AC
+isn't needed. With overlapping notes the gate drops for the *Retrigger Gap* so that
+envelopes retrigger.
+
+---
+
+## 6. Things to check on your rig
+
+The behaviour above is what the plugin does. I could not confirm these hardware
+details from the manuals, so check them once:
+
+* Whether the **568 plays step 1 on the first clock after a reset** (default setting)
+  or on the reset itself. Press Play at bar 1 and listen for whether step 1 is there.
+* Which jack resets the 568. The design uses the **568A's per-row reset inputs**
+  (all four multed). If you use a main reset/start input on the 568, use that.
+* Whether the **511AC delays the end of the gate as well as the start**. If it only
+  delays the start, gates get shorter by the delay, which doesn't matter at a few ms.
+* The **568's minimum clock pulse width** and the fastest clock rate it follows. If
+  chasing is unreliable, raise *Chase Interval* or use *Wait*.
+
+---
+
+## 7. Code and tests
+
+```
+modsync/core/SyncEngine.*   transport → pulses/gates; delay-compensation scheduling
+modsync/core/Calibrator.*   test pulses, onset/settling detection, suggestions
+modsync/plugin/             JUCE VST3 wrapper and editor
+modsync/tests/              behavioural model of the rig + tests
+```
+
+The tests drive the engine from a simulated Cubase and audio interface (with
+output/input latency and an under-reporting driver), plus a model of the 568, a Q960
+with a slow CV, the 511AC and the voices. They check:
+
+* calibration recovers the modular's delay and any latency the driver doesn't report
+* after calibration, recorded gates land within 0.3 ms of the grid
+* the first step played is step 1, and the Q960 is on stage 1 at the first gate
+* the margin check flags a 1 ms gate delay and clears an 8 ms one
+* starts in mid-pattern work in both Chase and Wait modes
+* cycle loops (aligned and not) never double or drop a clock
+* sequencers that play step 1 on the reset are handled
+* random block sizes and tempo changes keep every clock to the sample
+* MIDI lanes handle advance, retrigger and note-off
+
+```
+cmake -B build -DFILAMENT_BUILD_PLUGIN=OFF && cmake --build build && ctest --test-dir build
+```
+
+The Windows VST3 comes from the GitHub Actions build (`ModSync-Windows-x64` artifact).

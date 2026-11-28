@@ -34,6 +34,25 @@ if(FILAMENT_BUILD_TESTS)
 endif()
 
 # ---------------------------------------------------------------------------
+# ModSync: DAW -> modular clock/reset/gate sync with latency calibration
+add_library(modsync_core STATIC
+    modsync/core/SyncEngine.cpp
+    modsync/core/Calibrator.cpp)
+target_include_directories(modsync_core PUBLIC modsync/core)
+set_target_properties(modsync_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+if(MSVC)
+    target_compile_options(modsync_core PRIVATE /W4)
+else()
+    target_compile_options(modsync_core PRIVATE -Wall -Wextra)
+endif()
+
+if(FILAMENT_BUILD_TESTS)
+    add_executable(modsync_test modsync/tests/sync_test.cpp)
+    target_link_libraries(modsync_test PRIVATE modsync_core)
+    add_test(NAME modsync_test COMMAND modsync_test)
+endif()
+
+# ---------------------------------------------------------------------------
 # Plugin
 if(FILAMENT_BUILD_PLUGIN)
     # JUCE 8.0.10 answers the VST3 host's "which parameter handles MIDI Program Change?"
@@ -82,6 +101,38 @@ if(FILAMENT_BUILD_PLUGIN)
     target_link_libraries(Filament
         PRIVATE
             filament_dsp
+            juce::juce_audio_utils
+        PUBLIC
+            juce::juce_recommended_config_flags
+            juce::juce_recommended_lto_flags
+            juce::juce_recommended_warning_flags)
+
+    juce_add_plugin(ModSync
+        COMPANY_NAME             "My VST Experiments"
+        PLUGIN_MANUFACTURER_CODE Mvex
+        PLUGIN_CODE              MSyn
+        PRODUCT_NAME             "ModSync"
+        FORMATS                  VST3 Standalone
+        IS_SYNTH                 TRUE
+        NEEDS_MIDI_INPUT         TRUE
+        NEEDS_MIDI_OUTPUT        FALSE
+        IS_MIDI_EFFECT           FALSE
+        EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+        COPY_PLUGIN_AFTER_BUILD  FALSE
+        VST3_CATEGORIES          Instrument Generator)
+
+    target_sources(ModSync PRIVATE
+        modsync/plugin/ModSyncProcessor.cpp
+        modsync/plugin/ModSyncEditor.cpp)
+
+    target_compile_definitions(ModSync PUBLIC
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0
+        JUCE_VST3_CAN_REPLACE_VST2=0)
+
+    target_link_libraries(ModSync
+        PRIVATE
+            modsync_core
             juce::juce_audio_utils
         PUBLIC
             juce::juce_recommended_config_flags
