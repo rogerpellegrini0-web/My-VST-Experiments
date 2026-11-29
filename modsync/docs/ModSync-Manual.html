@@ -180,7 +180,7 @@ footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 3
 
 <nav class="toc" aria-label="Contents">
   <div class="brand">MODSYNC</div>
-  <div class="sub">User manual · v1.3</div>
+  <div class="sub">User manual · v1.4</div>
   <ol>
     <li><a href="#overview">1 · Overview</a></li>
     <li><a href="#need">2 · What you need</a></li>
@@ -192,7 +192,7 @@ footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 3
     <li><a href="#calibration">6 · Calibration</a>
       <ol><li><a href="#cal-run">Running it</a></li><li><a href="#cal-read">Reading the results</a></li><li><a href="#cal-why">How the Advance works</a></li><li><a href="#cal-midi">MIDI latency (Expressionist)</a></li></ol></li>
     <li><a href="#use">7 · Using ModSync</a>
-      <ol><li><a href="#use-start">Start, stop &amp; loops</a></li><li><a href="#use-lanes">MIDI lanes</a></li><li><a href="#use-daily">Everyday checklist</a></li></ol></li>
+      <ol><li><a href="#use-start">Start, stop &amp; loops</a></li><li><a href="#use-lanes">MIDI lanes</a></li><li><a href="#use-daily">Everyday checklist</a></li><li><a href="#use-live">Playing live</a></li></ol></li>
     <li><a href="#reference">8 · Control reference</a></li>
     <li><a href="#trouble">9 · Troubleshooting</a></li>
     <li><a href="#appendix">10 · Appendix</a></li>
@@ -1090,6 +1090,66 @@ footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 3
     <li>Press Play. Everything starts on step 1 and stage 1.</li>
     <li>Record the voice input as usual. It lands on the grid.</li>
   </ol>
+
+  <h3 id="use-live">7.4 Playing live</h3>
+  <p>You can play along with the sequence from a MIDI keyboard, to a software synth in Cubase or to a hardware synth, with
+     normal timing. The modular stays on the grid, and your keyboard path has the same small latency it would have in any Cubase project.</p>
+
+  <h4>Why ModSync's 100 ms doesn't hit your keyboard</h4>
+  <p>Cubase uses ModSync's reported latency (the <i>Latency Budget</i>) to read <i>playback</i> tracks ahead of time; it doesn't delay
+     live input. Your keyboard goes into its own track, and ModSync's outputs go straight to their own Apollo outputs, not
+     through the main mix. So its latency shouldn't be in the path you play through. Everything you hear from Cubase and
+     the modular is lined up with itself. Check this once on your system with the test below.</p>
+
+  <figure>
+    <div class="frame">
+    <svg viewBox="0 0 900 270" role="img" aria-labelledby="live-t">
+      <title id="live-t">Typical latency of each live-playing path, in milliseconds</title>
+      <line class="grid" x1="300" y1="44" x2="300" y2="226"/><text class="t-tiny t-muted" x="300" y="244" text-anchor="middle">0</text><line class="grid" x1="356" y1="44" x2="356" y2="226"/><text class="t-tiny t-muted" x="356" y="244" text-anchor="middle">2</text><line class="grid" x1="412" y1="44" x2="412" y2="226"/><text class="t-tiny t-muted" x="412" y="244" text-anchor="middle">4</text><line class="grid" x1="468" y1="44" x2="468" y2="226"/><text class="t-tiny t-muted" x="468" y="244" text-anchor="middle">6</text><line class="grid" x1="524" y1="44" x2="524" y2="226"/><text class="t-tiny t-muted" x="524" y="244" text-anchor="middle">8</text><line class="grid" x1="580" y1="44" x2="580" y2="226"/><text class="t-tiny t-muted" x="580" y="244" text-anchor="middle">10</text><line class="grid" x1="636" y1="44" x2="636" y2="226"/><text class="t-tiny t-muted" x="636" y="244" text-anchor="middle">12</text><line class="grid" x1="692" y1="44" x2="692" y2="226"/><text class="t-tiny t-muted" x="692" y="244" text-anchor="middle">14</text><line class="grid" x1="748" y1="44" x2="748" y2="226"/><text class="t-tiny t-muted" x="748" y="244" text-anchor="middle">16</text><line class="grid" x1="804" y1="44" x2="804" y2="226"/><text class="t-tiny t-muted" x="804" y="244" text-anchor="middle">18</text><line class="grid" x1="860" y1="44" x2="860" y2="226"/><text class="t-tiny t-muted" x="860" y="244" text-anchor="middle">20</text>
+      <rect x="580" y="44" width="280" height="182" style="fill:var(--warn);opacity:.08"/>
+      <text class="t-tiny" x="586" y="38" style="fill:var(--warn)">around 10 ms and up, many players start to feel it</text>
+      <text class="t-small" x="20" y="68">Keyboard's own sounds (local on)</text><circle cx="300" cy="63" r="6" style="fill:var(--gate)"/><text class="t-tiny t-muted" x="312" y="67">0 ms</text><text class="t-small" x="20" y="102">Hardware synth via Cubase MIDI thru</text><rect x="356" y="88" width="84" height="18" rx="5" style="fill:var(--gate);opacity:.85"/><text class="t-tiny t-muted" x="448" y="101">2–5 ms</text><text class="t-small" x="20" y="136">Software synth in Cubase</text><rect x="412" y="122" width="112" height="18" rx="5" style="fill:var(--cv);opacity:.85"/><text class="t-tiny t-muted" x="532" y="135">4–8 ms</text><text class="t-small" x="20" y="170">Modular voice via the Expressionist</text><rect x="412" y="156" width="84" height="18" rx="5" style="fill:var(--cv);opacity:.85"/><text class="t-tiny t-muted" x="504" y="169">4–7 ms</text><text class="t-small" x="20" y="204">Modular heard via Cubase: extra lag (avoid)</text><rect x="692" y="190" width="56" height="18" rx="5" style="fill:var(--reset);opacity:.85"/><text class="t-tiny t-muted" x="756" y="203">14–16 ms</text>
+      <text class="t-tiny t-muted" x="580" y="262" text-anchor="middle">milliseconds of delay (typical, buffer 128–256 samples)</text>
+    </svg>
+    </div>
+    <figcaption><b>Figure 14.</b> Typical latency for each way of playing live (estimates, not measured on your system). Every
+      normal path stays well under 10 ms. Monitoring the modular through Cubase instead of Console is the one to avoid.</figcaption>
+  </figure>
+
+  <div class="table-wrap"><table>
+    <tr><th>What you play into</th><th>Path</th><th>Rough latency</th></tr>
+    <tr><td>Software synth in Cubase</td><td>keyboard → USB MIDI → Cubase → Apollo output</td><td>about 4–8 ms (buffer 128–256)</td></tr>
+    <tr><td>Hardware synth via Cubase MIDI thru</td><td>keyboard → Cubase → MIDI out → synth, heard through Console</td><td>about 2–5 ms, plus ~1 ms jitter</td></tr>
+    <tr><td>A modular voice via the Expressionist</td><td>the above, plus the converter (what <i>Measure MIDI</i> reports)</td><td>about 4–7 ms</td></tr>
+    <tr><td>The keyboard's own sounds</td><td>local on, no computer</td><td>0 ms</td></tr>
+  </table></div>
+  <p>For comparison, 5 ms is about what you'd get standing 1.7 m from a guitar amp.</p>
+
+  <h4>Settings that keep it tight</h4>
+  <ol class="steps">
+    <li><b>Hear the modular through Console, not through Cubase.</b> Monitoring it through Cubase adds the Apollo round trip
+        (around 15 ms), which would make the modular itself feel loose against everything else.</li>
+    <li><b>Keep the ASIO buffer small while playing</b> (64–256 samples). At 1024 samples a software synth lags by 40 ms or more.
+        Recalibrate ModSync after changing the buffer size (§6).</li>
+    <li><b>Leave <i>Constrain Delay Compensation</i> off and don't record-enable the ModSync track.</b> Your live path doesn't
+        need CDC. If CDC switched ModSync off, the clock to the 568 would stop.</li>
+    <li><b>When recording what you play,</b> turn on <i>ASIO Latency Compensation</i> on the MIDI/instrument track and enable
+        <i>Use System Timestamp</i> in Cubase's MIDI port setup. Your notes then land where you heard them.</li>
+  </ol>
+
+  <div class="note"><b>The Expressionist's track delay only affects playback</b> The negative <i>Delay</i> you set from
+    <i>Measure MIDI</i> (§6.4) moves recorded parts earlier. It can't make live notes go out early, so a voice you play live through
+    the Expressionist sounds a few ms late. That's fine for playing; when you play the part back, the delay puts it on the grid.</div>
+
+  <h4>Check it once: does ModSync's latency reach your keyboard?</h4>
+  <ol class="steps">
+    <li>Record-enable your synth track and play some fast notes. Notice the feel.</li>
+    <li>Set ModSync's <i>Latency Budget</i> from 100 to <b>250 ms</b>, then stop the transport (the new value only takes effect while stopped).</li>
+    <li>Play again. If it feels the same, ModSync isn't in your live path, so set the budget back to 100 ms.</li>
+  </ol>
+  <div class="warn"><b>If it feels worse at 250 ms</b> ModSync's latency is reaching your live path. Lower the <i>Latency Budget</i>
+    to <b>30–40 ms</b> and set <i>Mid-pattern Start</i> to <b>Wait for pattern start</i>. The budget then only needs to cover
+    the Advance plus the Reset Lead, so it can be small, and always starting from a bar start keeps everything in sync.</div>
 </section>
 
 <!-- ============================================================ 8 -->
@@ -1159,6 +1219,7 @@ footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 3
     <tr><td>Measure MIDI: "Enter the Host Round Trip…"</td><td>ModSync doesn't know the Apollo's round trip yet</td><td>Enter Host Round Trip, or run a calibration with the loopback patched.</td></tr>
     <tr><td>Measure MIDI: stopped before 4 notes</td><td>No gate edges seen: wrong MIDI Gate Input, return not monitored or sent, wrong MIDI channel, or notes not on the beats</td><td>Check the patch and §6.4 steps 1–3.</td></tr>
     <tr><td>MIDI result jumps between runs</td><td>Notes not exactly on the beats, or the cycle loop on</td><td>Quantize the test part; turn the cycle off.</td></tr>
+    <tr><td>Playing live feels sluggish</td><td>Large ASIO buffer, monitoring the modular through Cubase, or ModSync's latency in the live path</td><td>See §7.4: buffer 64–256, monitor through Console, run the 250 ms check.</td></tr>
     <tr><td>Calibrate does nothing</td><td>Transport is running</td><td>Stop Cubase first. The report says so too.</td></tr>
     <tr><td>Lane notes only give short blips</td><td>Interface Outputs is AC-coupled, so lanes send triggers</td><td>Expected on your Apollo. Use percussive envelopes, or add a DC-coupled expander (§3.4).</td></tr>
     <tr><td>Brief pitch drop in a ringing note at a pattern or loop start</td><td>With <i>Reset Every Pattern</i> or a cycle loop, the reset parks the Q960 on stage 9 (0 V) for the Reset Lead time while a release tail is still sounding</td><td>Lower Reset Lead to 1–2 ms. If it's still audible, patch Reset into the trigger input of the last stage you use instead. When Row A's trigger count matches the number of stages, that reset doesn't change the CV.</td></tr>
@@ -1201,7 +1262,7 @@ Extra 511AC delay              = max(0, Target CV Margin − worst margin)</div>
   </ul>
 </section>
 
-<footer>ModSync user manual · v1.3 · Built for a Moon Modular / Synthesizers.com rig with Cubase and an original silver UAD Apollo.</footer>
+<footer>ModSync user manual · v1.4 · Built for a Moon Modular / Synthesizers.com rig with Cubase and an original silver UAD Apollo.</footer>
 </div>
 </main>
 </div>
