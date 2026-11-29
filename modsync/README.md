@@ -24,10 +24,10 @@ It covers the three problems:
 
 ```
  PC / Cubase ── DC-coupled audio interface (ES-8/ES-9/ES-6 class is ideal)
-   OUT 1  Clock ──┬────────────────────────────► 568  CLOCK IN
-                  └── (passive mult) ──────────► IN 1   (loopback reference)
-   OUT 2  Reset ──┬────────────────────────────► 568A RESET 1..4 (mult to all four rows)
-                  └────────────────────────────► Q960 STAGE 9 (Stop) trigger input
+   OUT 1  Clock ── STG Active Multiples mult 1 ─┬─► 568  CLOCK IN
+                                                └─► IN 1   (loopback reference)
+   OUT 2  Reset ── STG Active Multiples mult 2 ─┬─► 568  RESET ALL
+                                                └─► Q960 STAGE 9 (Stop) trigger input
    OUT 3  Run   ── optional (scope, a VCA "mute when stopped", other modules' run input)
    OUT 4  Bar   ── optional (pulse at each pattern start)
 
@@ -193,8 +193,8 @@ details from the manuals, so check them once:
 
 * Whether the **568 plays step 1 on the first clock after a reset** (default setting)
   or on the reset itself. Press Play at bar 1 and listen for whether step 1 is there.
-* Which jack resets the 568. The design uses the **568A's per-row reset inputs**
-  (all four multed). If you use a main reset/start input on the 568, use that.
+* That the 568's **Reset All** behaves like its row resets (step 1 on the first clock
+  after it). The 568A's per-row resets stay free for musical uses.
 * Whether the **511AC delays the end of the gate as well as the start**. If it only
   delays the start, gates get shorter by the delay, which doesn't matter at a few ms.
 * The **568's minimum clock pulse width** and the fastest clock rate it follows. If

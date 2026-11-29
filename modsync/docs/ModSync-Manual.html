@@ -180,7 +180,7 @@ footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 3
 
 <nav class="toc" aria-label="Contents">
   <div class="brand">MODSYNC</div>
-  <div class="sub">User manual · v1.4</div>
+  <div class="sub">User manual · v1.5</div>
   <ol>
     <li><a href="#overview">1 · Overview</a></li>
     <li><a href="#need">2 · What you need</a></li>
@@ -296,7 +296,7 @@ footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 3
         <li>Two free line outputs at minimum (Clock, Reset); up to eight are used.</li>
         <li>Two to four free line inputs for the returns.</li>
         <li>Moon 568 + 568A, Synthesizers.com Q960, Moon 511AC, and one to three voices (VCO → VCF → VCA, ADSR).</li>
-        <li>Two passive multiples (or stackable cables).</li>
+        <li>STG Soundlabs <b>Active Multiples</b> (two of its three sections), plus a passive mult or stackable cables for the two calibration returns.</li>
       </ul>
     </div>
     <div>
@@ -328,8 +328,8 @@ footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 3
   <p>ModSync has eight mono outputs. Assign them to your spare Apollo line outputs in this order of importance, and write your choices in the last column:</p>
   <div class="table-wrap"><table>
     <tr><th>ModSync output</th><th>Goes to</th><th>Need</th><th>Signal</th><th>Your Apollo output</th></tr>
-    <tr><td><span class="dot" style="background:var(--clock)"></span><b>1 · Clock</b></td><td>568 CLOCK IN (+ mult back to a line input)</td><td>Essential</td><td>5 ms pulse per step</td><td class="fill">Line Out ___</td></tr>
-    <tr><td><span class="dot" style="background:var(--reset)"></span><b>2 · Reset</b></td><td>568A RESET 1–4 + Q960 stage 9 (Stop) trigger</td><td>Essential</td><td>short pulse before the first clock</td><td class="fill">Line Out ___</td></tr>
+    <tr><td><span class="dot" style="background:var(--clock)"></span><b>1 · Clock</b></td><td>Active Multiples mult 1 → 568 CLOCK IN + loopback to a line input</td><td>Essential</td><td>5 ms pulse per step</td><td class="fill">Line Out ___</td></tr>
+    <tr><td><span class="dot" style="background:var(--reset)"></span><b>2 · Reset</b></td><td>Active Multiples mult 2 → 568 RESET ALL + Q960 stage 9 (Stop) trigger</td><td>Essential</td><td>short pulse before the first clock</td><td class="fill">Line Out ___</td></tr>
     <tr><td><span class="dot" style="background:var(--gate)"></span>3 · Run</td><td>Optional: a start trigger (e.g. to fire an envelope or reset another sequencer when you press Play)</td><td>Optional</td><td>5 ms pulse at start (AC outputs)</td><td class="fill">Line Out ___</td></tr>
     <tr><td><span class="dot" style="background:var(--clock)"></span>4 · Bar</td><td>Optional: a pulse at each pattern start (other sequencers, envelope accents)</td><td>Optional</td><td>5 ms pulse</td><td class="fill">Line Out ___</td></tr>
     <tr><td><span class="dot" style="background:var(--gate)"></span>5–8 · Lane 1–4</td><td>Optional: triggers played from Cubase MIDI channels 1–4 (<a href="#use-lanes">§7.2</a>)</td><td>Optional</td><td>5 ms trigger per note (AC outputs)</td><td class="fill">Line Out ___</td></tr>
@@ -450,17 +450,17 @@ footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 3
   <figure>
     <div class="frame">
     <svg viewBox="0 0 1000 650" role="img" aria-labelledby="patch-t">
-      <title id="patch-t">Full patch: Apollo, 568 and 568A, Q960, 511AC and three voices, with the calibration returns</title>
+      <title id="patch-t">Full patch: Apollo, STG Active Multiples, 568, Q960, 511AC and three voices, with the calibration returns</title>
 
       <!-- Apollo -->
       <rect class="box" x="20" y="30" width="180" height="560" rx="12"/>
       <text class="t-title" x="36" y="56">UAD Apollo</text>
       <text class="t-small t-acc" x="36" y="84">LINE OUT</text>
       <text class="t-small" x="36" y="114">Clock</text>   <circle class="jack" cx="186" cy="110" r="7"/>
-      <text class="t-small" x="36" y="154">Reset</text>   <circle class="jack" cx="186" cy="150" r="7"/>
-      <text class="t-small t-muted" x="36" y="194">Run (opt.)</text> <circle class="jack" cx="186" cy="190" r="7"/>
-      <text class="t-small t-muted" x="36" y="234">Bar (opt.)</text> <circle class="jack" cx="186" cy="230" r="7"/>
-      <text class="t-small t-acc" x="36" y="300">LINE IN</text>
+      <text class="t-small" x="36" y="214">Reset</text>   <circle class="jack" cx="186" cy="210" r="7"/>
+      <text class="t-small t-muted" x="36" y="249">Run (opt.)</text> <circle class="jack" cx="186" cy="245" r="7"/>
+      <text class="t-small t-muted" x="36" y="279">Bar (opt.)</text> <circle class="jack" cx="186" cy="275" r="7"/>
+      <text class="t-small t-acc" x="36" y="306">LINE IN</text>
       <text class="t-small" x="36" y="334">Loopback (Ret A L)</text> <circle class="jack" cx="186" cy="330" r="7"/>
       <text class="t-small" x="36" y="374">Voice (Ret A R)</text>   <circle class="jack" cx="186" cy="370" r="7"/>
       <text class="t-small" x="36" y="414">Q960 CV (Ret B L)</text> <circle class="jack" cx="186" cy="410" r="7"/>
@@ -470,12 +470,26 @@ footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 3
       <text class="t-tiny t-muted" x="36" y="552">Voice input is also what</text>
       <text class="t-tiny t-muted" x="36" y="566">you record.</text>
 
+      <!-- STG Active Multiples -->
+      <rect class="box2" x="214" y="40" width="92" height="250" rx="10"/>
+      <text class="t-tiny" x="260" y="56" text-anchor="middle" style="font-weight:700">STG Active</text>
+      <text class="t-tiny" x="260" y="69" text-anchor="middle" style="font-weight:700">Multiples</text>
+      <text class="t-tiny t-muted" x="260" y="86" text-anchor="middle">mult 1</text>
+      <circle class="jack" cx="222" cy="110" r="6"/><text class="t-tiny" x="231" y="114">in</text>
+      <circle class="jack" cx="298" cy="100" r="6"/><text class="t-tiny" x="289" y="104" text-anchor="end">out</text>
+      <circle class="jack" cx="222" cy="150" r="6"/><text class="t-tiny" x="231" y="154">out</text>
+      <line class="grid" x1="220" y1="178" x2="300" y2="178"/>
+      <text class="t-tiny t-muted" x="260" y="194" text-anchor="middle">mult 2</text>
+      <circle class="jack" cx="222" cy="210" r="6"/><text class="t-tiny" x="231" y="214">in</text>
+      <circle class="jack" cx="298" cy="220" r="6"/><text class="t-tiny" x="289" y="224" text-anchor="end">out</text>
+      <circle class="jack" cx="298" cy="260" r="6"/><text class="t-tiny" x="289" y="264" text-anchor="end">out</text>
+
       <!-- 568 -->
       <rect class="box" x="320" y="30" width="220" height="270" rx="12"/>
       <text class="t-title" x="336" y="56">Moon 568 + 568A</text>
       <text class="t-small" x="350" y="104">CLOCK IN</text>      <circle class="jack" cx="336" cy="100" r="7"/>
-      <text class="t-small" x="350" y="154">RESET 1–4</text>     <circle class="jack" cx="336" cy="150" r="7"/>
-      <text class="t-tiny t-muted" x="350" y="168">(568A, multed)</text>
+      <text class="t-small" x="350" y="224">RESET ALL</text>     <circle class="jack" cx="336" cy="220" r="7"/>
+      <text class="t-tiny t-muted" x="350" y="238">(main reset)</text>
       <text class="t-small" x="436" y="104">ROW A out</text>   <circle class="jack" cx="524" cy="100" r="7"/>
       <text class="t-small" x="436" y="149">ROW B out</text>   <circle class="jack" cx="524" cy="145" r="7"/>
       <text class="t-small" x="436" y="194">ROW C out</text>   <circle class="jack" cx="524" cy="190" r="7"/>
@@ -515,16 +529,16 @@ footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 3
       <text class="t-small" x="850" y="504">V3 VCO 1V/oct</text> <circle class="jack" cx="836" cy="500" r="7"/>
       <text class="t-small" x="850" y="559">Mixer OUT</text>     <circle class="jack" cx="836" cy="555" r="7"/>
 
-      <!-- cables: clock + loopback -->
-      <path class="cable c-clock" d="M193,110 H280 V100 H329"/>
-      <circle class="f-clock" cx="215" cy="110" r="4.5"/>
-      <path class="cable c-ret" d="M215,110 V330 H193"/>
-      <!-- reset to 568A and Q960 stage 9 -->
-      <path class="cable c-reset" d="M193,150 H329"/>
-      <circle class="f-reset" cx="290" cy="150" r="4.5"/>
-      <path class="cable c-reset" d="M290,150 V460 H329"/>
+      <!-- cables: clock through mult 1 to the 568 and the loopback -->
+      <path class="cable c-clock" d="M193,110 H215"/>
+      <path class="cable c-clock" d="M305,100 H329"/>
+      <path class="cable c-ret" d="M215,150 H207 V330 H193"/>
+      <!-- reset through mult 2 to 568 Reset All and Q960 stage 9 -->
+      <path class="cable c-reset" d="M193,210 H215"/>
+      <path class="cable c-reset" d="M305,220 H329"/>
+      <path class="cable c-reset" d="M305,260 H314 V460 H329"/>
       <!-- row A -> Q960 shift -->
-      <path class="cable c-gate" d="M531,100 H562 V318 H305 V400 H329"/>
+      <path class="cable c-gate" d="M531,100 H562 V318 H302 V400 H329"/>
       <!-- rows B-D -> 511AC -->
       <path class="cable c-gate" d="M531,145 H609"/>
       <path class="cable c-gate" d="M531,190 H609"/>
@@ -546,17 +560,16 @@ footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 3
       <text class="t-tiny t-muted" x="600" y="596">gate return (mult of 511AC OUT 1)</text>
       <text class="t-tiny t-muted" x="600" y="610">CV return (mult of Q960 ROW 1)</text>
       <text class="t-tiny t-muted" x="600" y="642">voice audio</text>
-      <text class="t-tiny t-muted" x="222" y="96">mult</text>
     </svg>
     </div>
-    <figcaption><b>Figure 3.</b> The complete patch. Solid lines are the performance patch. Dashed lines are the calibration returns: you can leave them patched permanently or remove them after calibrating.</figcaption>
+    <figcaption><b>Figure 3.</b> The complete patch. Clock and Reset each go through one section of the STG Active Multiples, so the Apollo drives a single buffer input and every destination gets a full-strength pulse. Solid lines are the performance patch. Dashed lines are the calibration returns: you can leave them patched permanently or remove them after calibrating.</figcaption>
   </figure>
 
   <h3 id="patch-list">4.2 Patch list</h3>
   <div class="table-wrap"><table>
     <tr><th>#</th><th>From</th><th>To</th><th>Purpose</th></tr>
-    <tr><td>1</td><td>Apollo out <b>Clock</b></td><td>mult → 568 <b>CLOCK IN</b> and → Apollo in <b>Loopback</b></td><td>Master clock; the loopback measures the Apollo's own round trip</td></tr>
-    <tr><td>2</td><td>Apollo out <b>Reset</b></td><td>mult → 568A <b>RESET 1, 2, 3, 4</b> and → Q960 <b>stage 9 trigger input</b></td><td>Start cleanly on step 1 / stage 1</td></tr>
+    <tr><td>1</td><td>Apollo out <b>Clock</b></td><td>Active Multiples <b>mult 1</b> in → outs to 568 <b>CLOCK IN</b> and Apollo in <b>Loopback</b></td><td>Master clock; the loopback measures the round trip (including the buffer)</td></tr>
+    <tr><td>2</td><td>Apollo out <b>Reset</b></td><td>Active Multiples <b>mult 2</b> in → outs to 568 <b>RESET ALL</b> and Q960 <b>stage 9 trigger input</b></td><td>Start cleanly on step 1 / stage 1</td></tr>
     <tr><td>3</td><td>568 <b>Row A</b></td><td>Q960 <b>SHIFT IN</b></td><td>Steps the Q960 to its next note</td></tr>
     <tr><td>4</td><td>568 <b>Rows B, C, D</b></td><td>511AC <b>IN 1, 2, 3</b></td><td>Voice rhythms</td></tr>
     <tr><td>5</td><td>511AC <b>OUT 1, 2, 3</b></td><td>Voice 1, 2, 3 <b>ADSR gate</b></td><td>Gates delayed until the CV has settled</td></tr>
@@ -573,6 +586,19 @@ footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 3
   </ul>
   <div class="warn"><b>Stage 9's mode switch must be on normal, not skip</b> A trigger into a stage set to <i>skip</i> resets the
     Q960 to stage 1 instead. The first shift would then land on stage 2, and the first note would be missing again.</div>
+  <div class="tip"><b>Why the 568's Reset All and the Active Multiples</b>
+    <ul style="margin:6px 0 0; padding-left:20px">
+      <li><b>One reset cable for the 568.</b> Reset All replaces four multed row resets, and the 568A's per-row resets stay free for
+          musical uses, e.g. resetting one row from ModSync's Bar output every bar while the others run longer patterns.</li>
+      <li><b>Full-strength pulses.</b> Your silver Apollo's AC-coupled outputs drive one high-impedance buffer input each. The buffer then
+          drives every destination, so the pulse doesn't sag under the load of several inputs.</li>
+      <li><b>Take the loopback from a mult output</b>, not straight from the Apollo. Calibration then measures through the buffer as well
+          (only microseconds, but it covers the whole path).</li>
+      <li><b>Unity gain:</b> the buffers hold the level but can't raise it. If the 568 or Q960 still misses pulses, use a trigger
+          conditioner or a module with gain.</li>
+      <li><b>Use the two upper sections.</b> The lower section has a second input that mixes into the first; leave it for other jobs.</li>
+      <li><b>Spare outputs</b> (two per section) can clock and reset another sequencer so it stays in sync.</li>
+    </ul></div>
   <ul>
     <li><b>553:</b> no longer in the clock path. Keep it for other MIDI jobs.</li>
     <li><b>567:</b> keep using it to store and recall your 568 setups. ModSync doesn't need it.</li>
@@ -885,7 +911,7 @@ footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 3
   </figure>
   <div class="table-wrap"><table>
     <tr><th>Line</th><th>What it means</th><th>Good values</th></tr>
-    <tr><td><b>loopback</b></td><td>Time from a pulse leaving ModSync until it comes back through the mult: the Apollo's own round trip.</td><td>Steady; spread ≈ 0</td></tr>
+    <tr><td><b>loopback</b></td><td>Time from a pulse leaving ModSync until it comes back through mult 1: the Apollo's (and the buffer's) round trip.</td><td>Steady; spread ≈ 0</td></tr>
     <tr><td><b>voice</b></td><td>The same for the voice audio: Apollo + 568 + 511AC + envelope attack. <i>n</i> is how many of the 24 steps played.</td><td>Spread under 1 ms</td></tr>
     <tr><td><b>CV settled</b></td><td>When the Q960 CV has reached within 2 % of its new value.</td><td>—</td></tr>
     <tr><td><b>gate opens</b></td><td>When the delayed (511AC) gate rises.</td><td>Later than <i>CV settled</i></td></tr>
@@ -1207,11 +1233,11 @@ footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 3
     <tr><th>Symptom</th><th>Likely cause</th><th>Fix</th></tr>
     <tr><td>568 doesn't step</td><td>Output not routed or level too low; Console muting or processing the output</td><td>Check the output bus and its device port; Output Level 100 %; Pulse Width 2–5 ms; +4 dBu output level in Console. If the pulses are still too low, put a trigger/gate conditioner (comparator) between the Apollo and the 568.</td></tr>
     <tr><td>First note heard is step 2</td><td>Your 568 jumps onto step 1 at the reset</td><td>Start Behaviour → <i>Reset plays step 1</i>.</td></tr>
-    <tr><td>Notes are right but on the wrong steps after starting</td><td>Reset not reaching the 568A or the Q960</td><td>Check the reset mult. The Q960 reset must go to the <b>stage 9</b> trigger input, with stage 9's mode switch on <i>normal</i> (not skip).</td></tr>
+    <tr><td>Notes are right but on the wrong steps after starting</td><td>Reset not reaching the 568 or the Q960</td><td>Check mult 2 of the Active Multiples and its power, and the 568 RESET ALL cable. The Q960 reset must go to the <b>stage 9</b> trigger input, with stage 9's mode switch on <i>normal</i> (not skip).</td></tr>
     <tr><td>Melody drifts against the rhythm</td><td>Row A triggers ≠ number of Q960 stages</td><td>Match the counts (§4.3) or turn on Reset Every Pattern.</td></tr>
     <tr><td>Notes start with a pitch slide</td><td>Gate opens before the Q960 settles</td><td>Calibrate. Turn the 511AC up by the amount shown, then recalibrate.</td></tr>
     <tr><td>Short blip when starting mid-song</td><td>Chase burst triggers the voices</td><td>Mid-pattern Start → <i>Wait for pattern start</i>, or start on a bar.</td></tr>
-    <tr><td>Calibration: loopback "no response"</td><td>Mult missing; Ret A not monitored or not sent; side-chain not active</td><td>Check §5 step 5: Monitor on, pre-fader send, side-chain on.</td></tr>
+    <tr><td>Calibration: loopback "no response"</td><td>Loopback cable from mult 1 missing; Ret A not monitored or not sent; side-chain not active</td><td>Check §5 step 5: Monitor on, pre-fader send, side-chain on.</td></tr>
     <tr><td>Calibration: voice "no response" or small <i>n</i></td><td>Few steps on in Row B–D; long release; voice level low</td><td>Turn on more steps; shorten the release; raise the voice input gain.</td></tr>
     <tr><td>Voice spread over 1 ms</td><td>The 568 catches the clock unevenly</td><td>Raise Pulse Width; check the level; use the shortest cable route.</td></tr>
     <tr><td>Margin "not measured"</td><td>Ret B missing; CV doesn't change between stages; wrong CV Return Input</td><td>Patch Ret B; set different pitches on the Q960 Row 1 stages; use AC-coupled.</td></tr>
@@ -1235,7 +1261,7 @@ footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 3
   <p>The plugin behaves exactly as described. These hardware details could not be confirmed from the module documentation, so check them once:</p>
   <ul>
     <li>Whether the <b>568 plays step 1 on the first clock after a reset</b> (default) or on the reset itself (§7.1).</li>
-    <li>Which jack resets the 568. This manual uses the <b>568A per-row resets</b>. Use a main reset input instead if your 568 has one.</li>
+    <li>That the 568's <b>Reset All</b> behaves like its row resets: step 1 plays on the first clock after it. Press Play at bar 1 and listen. If you hear step 2 first, set <i>Start Behaviour</i> to <i>Reset plays step 1</i>.</li>
     <li>Whether the <b>511AC delays the end of the gate as well as the start</b>. If only the start, gates get shorter by a few ms, which doesn't matter.</li>
     <li>The <b>568's shortest accepted clock pulse</b> and fastest clock rate (relevant for the chase).</li>
     <li>That your Apollo's pulses clear the 568 and Q960 thresholds on a TRS→TS cable. Use the functional check in §3.2, or a scope.</li>
@@ -1262,7 +1288,7 @@ Extra 511AC delay              = max(0, Target CV Margin − worst margin)</div>
   </ul>
 </section>
 
-<footer>ModSync user manual · v1.4 · Built for a Moon Modular / Synthesizers.com rig with Cubase and an original silver UAD Apollo.</footer>
+<footer>ModSync user manual · v1.5 · Built for a Moon Modular / Synthesizers.com rig with Cubase and an original silver UAD Apollo.</footer>
 </div>
 </main>
 </div>
