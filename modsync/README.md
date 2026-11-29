@@ -90,8 +90,10 @@ How it plays:
 
 ## 2. Cubase setup
 
-1. Add **ModSync** on an instrument track. In the instrument's output menu, activate
-   the outputs you use (*Clock*, *Reset*, …). Each one is a mono output.
+1. Add **ModSync** on an instrument track. The track's own Output carries only the first
+   output, *Clock*. Click ModSync's **Activate Outputs** button in the VST Instruments
+   window (F11) and tick *Reset* (and *Run*, *Bar*, *Lane 1–4* if used). Each one then gets
+   its own MixConsole channel (e.g. "ModSync – Reset") to route separately.
 2. In *Studio → Audio Connections → Outputs*, make a mono output bus for each interface
    output you patched. Route each ModSync output channel straight to its bus, with the
    fader at 0 dB and no inserts. Keep them out of your main mix.

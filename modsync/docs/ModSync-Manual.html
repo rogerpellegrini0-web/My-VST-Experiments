@@ -180,7 +180,7 @@ footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 3
 
 <nav class="toc" aria-label="Contents">
   <div class="brand">MODSYNC</div>
-  <div class="sub">User manual · v1.5</div>
+  <div class="sub">User manual · v1.6</div>
   <ol>
     <li><a href="#overview">1 · Overview</a></li>
     <li><a href="#need">2 · What you need</a></li>
@@ -826,11 +826,24 @@ footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 3
         you use, named e.g. "MS Clock", "MS Reset". Set each one's device port to the Apollo line output you chose in <a href="#apollo-outs">§3.1</a>.</li>
     <li><b>Input buses.</b> In the <i>Inputs</i> tab, add two <b>stereo</b> buses: "Ret A" (Loopback input, Voice input) and
         "Ret B" (Q960 CV input, Gate input), plus a mono input bus for recording the voice if you don't already have one.</li>
-    <li><b>Instrument track.</b> Add an instrument track with <b>ModSync</b>. Click the output activation button (the arrow next
-        to the instrument's power button in the VST Instruments rack) and activate the outputs you use: <i>Clock</i>, <i>Reset</i>,
-        and optionally <i>Run</i>, <i>Bar</i>, <i>Lane 1–4</i>.</li>
-    <li><b>Route the outputs.</b> Set each ModSync output channel's output routing to its matching "MS …" bus. Leave the faders at
-        0 dB and use no inserts on these channels.</li>
+    <li><b>Instrument track.</b> Add an instrument track with <b>ModSync</b>. Mono or stereo doesn't matter: each ModSync output is a mono bus.</li>
+    <li><b>Activate the extra outputs.</b> The instrument track's own <i>Output</i> routing carries only ModSync's <b>first</b>
+        output, <i>Clock</i>. Every other output needs its own mixer channel:
+      <ul>
+        <li>Open the <b>VST Instruments</b> window (<kbd>F11</kbd>, or <i>Studio → VST Instruments</i>) or the instrument rack at the right of the project window.</li>
+        <li>Find ModSync and click its <b>Activate Outputs</b> button, the small output/arrow icon to the right of the instrument name.</li>
+        <li>Tick <b>Reset</b>, plus <i>Run</i>, <i>Bar</i> and <i>Lane 1–4</i> if you use them. <i>Clock</i> is the main output and is always on.</li>
+      </ul></li>
+    <li><b>Route the outputs.</b> Open the <b>MixConsole</b> (<kbd>F3</kbd>). Each activated output now has its own channel next to the
+        ModSync channel, named e.g. "ModSync – Reset".
+      <ul>
+        <li>The <b>instrument track's</b> own output (that is, Clock) → <b>MS Clock</b>.</li>
+        <li>The <b>"ModSync – Reset"</b> channel's output → <b>MS Reset</b>. Do the same for any other activated outputs.</li>
+        <li>Leave all their faders at 0 dB, with no inserts.</li>
+      </ul></li>
+    <li><b>If Reset isn't offered.</b> If the Activate Outputs menu doesn't list Reset, try loading ModSync as a <b>rack instrument</b>
+        in the VST Instruments window instead of on an instrument track. Cubase should give each activated output its own channel
+        there as well. Then send MIDI to ModSync from a MIDI track if you use the lanes.</li>
     <li><b>Return tracks.</b> Create two stereo audio tracks with inputs "Ret A" and "Ret B". Turn <b>Monitor</b> on, pull their faders to
         −∞, and add a <b>pre-fader send</b> on each to ModSync's side-chain input: Ret A → <i>Return A</i>, Ret B → <i>Return B</i>.
         Depending on your Cubase version, the targets appear as ModSync side-chain 1 and 2. If they aren't listed, click the
@@ -1288,7 +1301,7 @@ Extra 511AC delay              = max(0, Target CV Margin − worst margin)</div>
   </ul>
 </section>
 
-<footer>ModSync user manual · v1.5 · Built for a Moon Modular / Synthesizers.com rig with Cubase and an original silver UAD Apollo.</footer>
+<footer>ModSync user manual · v1.6 · Built for a Moon Modular / Synthesizers.com rig with Cubase and an original silver UAD Apollo.</footer>
 </div>
 </main>
 </div>
