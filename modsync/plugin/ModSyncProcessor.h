@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "Calibrator.h"
+#include "MidiLatencyMeter.h"
 #include "SyncEngine.h"
 
 class ModSyncProcessor final : public juce::AudioProcessor, private juce::Timer
@@ -46,6 +47,16 @@ public:
     const modsync::CalibrationResult& calibrationResult() const { return calibrator.result(); }
     bool calibratedLane() const { return calibrator.config().pulseOutput != modsync::kClock; }
     void applyCalibration();
+    // ---- MIDI latency measurement (message thread) ----
+    // Returns an empty string on success, or why it could not start.
+    juce::String startMidiMeasurement();
+    void stopMidiMeasurement();
+    bool midiWasLastActivity() const { return lastWasMidi.load(); }          // finish early (keeps what was measured) or cancel
+    modsync::MidiLatencyMeter::State midiState() const { return midiMeter.state(); }
+    int midiNotesMeasured() const { return midiMeter.notesMeasured(); }
+    int midiNotesWanted() const { return midiMeter.notesWanted(); }
+    const modsync::MidiMeasureResult& midiResult() const { return midiMeter.result(); }
+
     void pollCalibration();      // message thread: analyse a finished capture (also run by a timer)
     void setParameterValue (const char* id, float value);
 
@@ -64,6 +75,8 @@ private:
 
     modsync::SyncEngine engine;
     modsync::Calibrator calibrator;
+    modsync::MidiLatencyMeter midiMeter;
+    std::atomic<bool> lastWasMidi { false };
     double sr = 48000.0;
 
     std::atomic<double> latencyMsActive { 100.0 };

@@ -37,7 +37,11 @@ private:
     std::vector<Group> groups;
     Group calGroup;
 
-    juce::TextButton calibrateButton { "Calibrate" }, applyButton { "Apply" };
+    juce::TextButton calibrateButton { "Calibrate" }, applyButton { "Apply" }, midiButton { "Measure MIDI" };
+    void refreshMidi();
+    bool showingMidi = false;
+    int shownMidiState = -1, shownMidiCount = -1;
+    juce::String midiError;
     juce::TextEditor resultText;
     juce::Label statusLabel;
     int shownState = -1;

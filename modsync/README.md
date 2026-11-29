@@ -141,6 +141,16 @@ Lane 1 to a voice gate. The result goes to *Lane Advance*.
 
 ---
 
+### MIDI latency (e.g. Encore Expressionist)
+
+Gates from a MIDI-to-CV converter come through the MIDI path, which has a delay and some
+jitter. Patch one converter gate to *Return B right* (or pick another return with *MIDI
+Gate Input*). Play a part with one short note per beat to the converter (track Delay at
+0, cycle off), press **Measure MIDI**, then Play. ModSync places each gate edge where
+Cubase would record it and compares it with the nearest beat. It reports the median
+delay and the jitter, and the value to enter as the MIDI track's *Delay* in the Inspector.
+It needs *Host Round Trip* or a calibration loopback to know where recordings land.
+
 ## 4. What happens on start, stop and loop
 
 | Situation | What ModSync sends |
@@ -197,6 +207,7 @@ details from the manuals, so check them once:
 ```
 modsync/core/SyncEngine.*   transport → pulses/gates; delay-compensation scheduling
 modsync/core/Calibrator.*   test pulses, onset/settling detection, suggestions
+modsync/core/MidiLatencyMeter.*  MIDI-converter gate timing vs. the grid
 modsync/plugin/             JUCE VST3 wrapper and editor
 modsync/tests/              behavioural model of the rig + tests
 ```
@@ -216,6 +227,8 @@ with a slow CV, the 511AC and the voices. They check:
 * sequencers that play step 1 on the reset are handled
 * random block sizes and tempo changes keep every clock to the sample
 * MIDI lanes handle advance, retrigger and note-off
+* the MIDI meter finds a simulated converter's delay and jitter (also with AC inputs,
+  mid-bar starts, other tempos, and no host MIDI delay compensation)
 
 ```
 cmake -B build -DFILAMENT_BUILD_PLUGIN=OFF && cmake --build build && ctest --test-dir build

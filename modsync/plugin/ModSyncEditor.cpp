@@ -25,7 +25,7 @@ ModSyncEditor::ModSyncEditor (ModSyncProcessor& p)
     addGroup ("MIDI LANES  (MIDI channel 1-4 -> Lane 1-4)", laneIds);
 
     // The calibration group is built like the others, then gets the buttons and report.
-    addGroup ("CALIBRATION", { "calPulse", "calReported", "calCvInput", "calMargin" });
+    addGroup ("CALIBRATION", { "calPulse", "calReported", "calCvInput", "calMargin", "midiInput", "midiNotes" });
     calGroup = std::move (groups.back());
     groups.pop_back();
 
@@ -35,8 +35,22 @@ ModSyncEditor::ModSyncEditor (ModSyncProcessor& p)
             proc.cancelCalibration();
         else if (! proc.startCalibration())
             resultText.setText ("Stop the transport first: calibration needs the outputs to itself.");
+        showingMidi = false;
         shownState = -1;
     };
+    midiButton.onClick = [this]
+    {
+        using MS = modsync::MidiLatencyMeter::State;
+        const auto st = proc.midiState();
+        midiError = {};
+        if (st == MS::Armed || st == MS::Measuring)
+            proc.stopMidiMeasurement();
+        else
+            midiError = proc.startMidiMeasurement();
+        showingMidi = true;
+        shownMidiState = -1;
+    };
+    addAndMakeVisible (midiButton);
     applyButton.onClick = [this] { proc.applyCalibration(); refreshCalibration(); };
     addAndMakeVisible (calibrateButton);
     addAndMakeVisible (applyButton);
@@ -53,8 +67,11 @@ ModSyncEditor::ModSyncEditor (ModSyncProcessor& p)
     statusLabel.setColour (juce::Label::textColourId, dim);
     addAndMakeVisible (statusLabel);
 
-    setSize (900, 780);
-    refreshCalibration();
+    setSize (900, 880);
+    refreshCalibration();                       // also labels the buttons
+    showingMidi = proc.midiWasLastActivity();
+    if (showingMidi)
+        refreshMidi();
     startTimerHz (10);
 }
 
@@ -168,9 +185,11 @@ void ModSyncEditor::resized()
     layoutGroup (calGroup, area);
     auto r = area.reduced (10, 0).withTrimmedTop (heightFor (calGroup));
     auto buttons = r.removeFromTop (28);
-    calibrateButton.setBounds (buttons.removeFromLeft (140));
+    calibrateButton.setBounds (buttons.removeFromLeft (110));
     buttons.removeFromLeft (8);
-    applyButton.setBounds (buttons.removeFromLeft (160));
+    applyButton.setBounds (buttons.removeFromLeft (150));
+    buttons.removeFromLeft (8);
+    midiButton.setBounds (buttons.removeFromLeft (140));
     r.removeFromTop (8);
     resultText.setBounds (r.withTrimmedBottom (10));
 }
@@ -188,9 +207,78 @@ void ModSyncEditor::timerCallback()
         s << "   |   waiting for the next pattern start";
     statusLabel.setText (s, juce::dontSendNotification);
 
+    if (showingMidi)
+    {
+        if ((int) proc.midiState() != shownMidiState || proc.midiNotesMeasured() != shownMidiCount)
+            refreshMidi();
+        if ((int) proc.calibrationState() != shownState && proc.calibrationState() == modsync::Calibrator::State::Running)
+            showingMidi = false;
+        return;
+    }
     const int st = (int) proc.calibrationState();
     if (st != shownState || proc.calibrationState() == modsync::Calibrator::State::Running)
         refreshCalibration();
+}
+
+void ModSyncEditor::refreshMidi()
+{
+    using MS = modsync::MidiLatencyMeter::State;
+    const auto state = proc.midiState();
+    shownMidiState = (int) state;
+    shownMidiCount = proc.midiNotesMeasured();
+    midiButton.setButtonText (state == MS::Armed || state == MS::Measuring ? "Stop MIDI" : "Measure MIDI");
+
+    auto ms = [] (double v) { return juce::String (v, 2) + " ms"; };
+    juce::String t;
+    t << "MIDI LATENCY (e.g. Encore Expressionist)\n\n";
+    if (midiError.isNotEmpty())
+    {
+        t << midiError;
+        resultText.setText (t, juce::dontSendNotification);
+        return;
+    }
+    switch (state)
+    {
+        case MS::Idle:
+            t << "Patch a converter gate output to the MIDI Gate Input,\n"
+                 "play a MIDI part with one short note on every beat\n"
+                 "to the converter, and press Measure MIDI.";
+            break;
+        case MS::Armed:
+            t << "Ready: press Play in Cubase.\n(Don't use the cycle loop while measuring.)";
+            break;
+        case MS::Measuring:
+            t << "Measuring... " << proc.midiNotesMeasured() << " / " << proc.midiNotesWanted() << " notes\n"
+              << "Stop MIDI ends early and keeps what was measured.";
+            break;
+        case MS::Captured:
+            t << "Analysing...";
+            break;
+        case MS::Aborted:
+            t << "Stopped before 4 notes were measured.\n"
+                 "Check the gate patch, the MIDI Gate Input setting,\n"
+                 "and that the return track is monitored and sent to ModSync.";
+            break;
+        case MS::Done:
+        {
+            const auto& r = proc.midiResult();
+            t << "Notes measured: " << r.lateness.count << "  (round trip used " << ms (r.roundTripMs) << ")\n\n"
+              << "Gate vs. grid: " << ms (r.lateness.median) << (r.lateness.median >= 0 ? " late" : " early") << " (median)\n"
+              << "  earliest " << ms (r.lateness.min) << ", latest " << ms (r.lateness.max) << "\n"
+              << "  jitter: spread " << ms (r.jitterMs) << ", std. dev. " << ms (r.stdDevMs) << "\n\n"
+              << "=> Set the Delay of the converter's MIDI track(s)\n"
+              << "   in the Cubase Inspector to " << ms (r.suggestedTrackDelayMs) << "\n";
+            if (r.lateness.median < -0.5 * proc.activeLatencyMs())
+                t << "\n   The gates come out early by about the plugin latency:\n"
+                     "   Cubase isn't delaying MIDI to this port for plugin\n"
+                     "   latency. The track delay above corrects that too.\n";
+            if (r.jitterMs > 2.0)
+                t << "\nJitter over 2 ms: fine for sustained parts; for tight\n"
+                     "percussive parts use ModSync's lanes or the 568 instead.\n";
+            break;
+        }
+    }
+    resultText.setText (t, juce::dontSendNotification);
 }
 
 void ModSyncEditor::refreshCalibration()

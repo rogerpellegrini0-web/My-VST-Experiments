@@ -37,7 +37,8 @@ endif()
 # ModSync: DAW -> modular clock/reset/gate sync with latency calibration
 add_library(modsync_core STATIC
     modsync/core/SyncEngine.cpp
-    modsync/core/Calibrator.cpp)
+    modsync/core/Calibrator.cpp
+    modsync/core/MidiLatencyMeter.cpp)
 target_include_directories(modsync_core PUBLIC modsync/core)
 set_target_properties(modsync_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 if(MSVC)

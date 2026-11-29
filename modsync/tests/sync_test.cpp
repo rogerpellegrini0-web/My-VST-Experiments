@@ -2,6 +2,7 @@
 // modular rig (568 + Q960 + 511AC + voices). Exits non-zero on failure.
 
 #include "Calibrator.h"
+#include "MidiLatencyMeter.h"
 #include "ModularSim.h"
 #include "SyncEngine.h"
 
@@ -361,6 +362,80 @@ static void testAcCoupledOutputs()
            "lane gate should be a 5 ms trigger");
 }
 
+
+// A MIDI-to-CV converter (e.g. Encore Expressionist) played from a Cubase MIDI track: one
+// short note per beat. Its gate comes back into a return input.
+static MidiMeasureResult measureMidi (double midiLatencyMs, double jitterMs, bool hostDelaysMidiForPdc,
+                                      double inputHighpassHz, double startPpq, double bpm, int notes)
+{
+    const double sr = 48000.0;
+    const int block = 256, O = 300, I = 260;
+    const int L = SyncEngine::latencySamplesFor (100.0, sr);
+    const double roundTripMs = (O + I + block) * 1000.0 / sr;      // honest driver
+    const long long tau0 = 4800;                                     // process time of play start
+    const double spBeat = sr * 60.0 / bpm;
+    const long long total = tau0 + (long long) ((notes + 4) * spBeat) + 20000;
+
+    // Build what arrives at the plugin input, sample by sample.
+    std::vector<float> x ((size_t) total, 0.0f);
+    std::mt19937 rng (11);
+    std::uniform_real_distribution<double> jit (-jitterMs, jitterMs);
+    const long long firstBeat = (long long) std::ceil (startPpq);
+    for (long long g = firstBeat; g < firstBeat + notes + 3; ++g)
+    {
+        const double tauBeat = tau0 + (g - startPpq) * spBeat;        // timeline g processed here
+        const double hw = tauBeat + (hostDelaysMidiForPdc ? L : 0) + O + (midiLatencyMs + jit (rng)) * sr / 1000.0;
+        const long long in0 = (long long) std::ceil (hw + I + block);
+        for (long long k = in0; k < in0 + (long long) (0.05 * sr) && k < total; ++k)
+            x[(size_t) k] = 0.8f;
+    }
+    if (inputHighpassHz > 0.0)
+    {
+        const double a = 1.0 / (1.0 + 2.0 * 3.14159265358979 * inputHighpassHz / sr);
+        double px = 0.0, py = 0.0;
+        for (auto& v : x) { py = a * (py + v - px); px = v; v = (float) py; }
+    }
+
+    MidiLatencyMeter m;
+    m.prepare (sr);
+    m.arm (notes, roundTripMs);
+    for (long long tau = 0; tau + block <= total && m.state() != MidiLatencyMeter::State::Captured; tau += block)
+    {
+        Transport t;
+        t.playing = tau >= tau0;
+        t.bpm = bpm;
+        t.ppq = startPpq + (tau - tau0) / spBeat;
+        m.process (x.data() + tau, block, tau, t, L);
+    }
+    m.finish();
+    return m.result();
+}
+
+static void testMidiLatencyMeter()
+{
+    section ("MIDI latency meter (Expressionist gates)");
+    {
+        auto r = measureMidi (2.5, 0.8, true, 0.0, 0.0, 120.0, 32);
+        std::printf ("  2.5 ms +/- 0.8: median %.2f ms, spread %.2f ms, sd %.2f, n=%d, delay %.2f ms\n",
+                     r.lateness.median, r.jitterMs, r.stdDevMs, r.lateness.count, r.suggestedTrackDelayMs);
+        CHECK (r.valid && r.lateness.count == 32, "n=%d", r.lateness.count);
+        CHECK (std::abs (r.lateness.median - 2.5) < 0.35, "median %.2f", r.lateness.median);
+        CHECK (r.jitterMs <= 1.65 && r.jitterMs > 0.8, "spread %.2f", r.jitterMs);
+        CHECK (std::abs (r.suggestedTrackDelayMs + r.lateness.median) < 1e-9, "suggestion");
+    }
+    {
+        auto r = measureMidi (3.0, 0.0, false, 0.0, 0.0, 120.0, 16);   // MIDI not delayed for the 100 ms latency
+        std::printf ("  no MIDI delay compensation: median %.2f ms, delay %.2f ms\n", r.lateness.median, r.suggestedTrackDelayMs);
+        CHECK (std::abs (r.lateness.median - (3.0 - 100.0)) < 0.1, "median %.2f", r.lateness.median);
+    }
+    {
+        auto r = measureMidi (1.7, 0.3, true, 3.0, 7.3, 97.0, 24);     // AC-coupled input, mid-bar start, 97 bpm
+        std::printf ("  AC input, start at beat 7.3, 97 bpm: median %.2f ms, n=%d\n", r.lateness.median, r.lateness.count);
+        CHECK (r.valid && r.lateness.count == 24, "n=%d", r.lateness.count);
+        CHECK (std::abs (r.lateness.median - 1.7) < 0.2, "median %.2f", r.lateness.median);
+    }
+}
+
 static void testMidSongStart (ChaseMode mode)
 {
     section (mode == ChaseMode::Burst ? "start mid-pattern, burst chase" : "start mid-pattern, wait for pattern");
@@ -562,6 +637,7 @@ int main()
     testResetIsFirstStep();
     testJitterFreeWithOddBlocksAndTempoChange();
     testLanes();
+    testMidiLatencyMeter();
 
     std::printf ("\n%d checks, %d failed\n", checks, failures);
     return failures == 0 ? 0 : 1;

@@ -88,6 +88,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout ModSyncProcessor::createLayo
                [] (float v, int) { return v <= 0.0f ? juce::String ("unknown") : juce::String (v, 2) + " ms"; })));
     l.add (std::make_unique<juce::AudioParameterChoice> (id ("calCvInput"), "CV Return Input",
            juce::StringArray { "AC-coupled (most interfaces)", "DC-coupled" }, 0));
+    l.add (std::make_unique<juce::AudioParameterChoice> (id ("midiInput"), "MIDI Gate Input",
+           juce::StringArray { "Return B right (Gate)", "Return B left (CV)", "Return A right (Voice)", "Return A left (Loopback)" }, 0));
+    l.add (std::make_unique<juce::AudioParameterInt> (id ("midiNotes"), "MIDI Notes To Measure", 8, 128, 32));
     l.add (std::make_unique<APF> (id ("calMargin"), "Target CV Margin", range (0.0f, 5.0f, 0.1f), 1.0f, msAttr (1)));
     return l;
 }
@@ -124,6 +127,7 @@ void ModSyncProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     engine.prepare (sampleRate, samplesPerBlock);
     engine.setSettings (readSettings());
     calibrator.prepare (sampleRate);
+    midiMeter.prepare (sampleRate);
     notes.clear();
     notes.reserve (1024);
     setLatencySamples (SyncEngine::latencySamplesFor (latencyMsActive.load(), sampleRate));
@@ -204,6 +208,11 @@ void ModSyncProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     if (b.getNumChannels() > 0) ins[kInCv]    = b.getReadPointer (0);
     if (b.getNumChannels() > 1) ins[kInGate]  = b.getReadPointer (1);
     calibrator.processBlock (engine, ins, kNumInputs, n, t.playing);
+    {
+        static constexpr int inputFor[] { kInGate, kInCv, kInVoice, kInRef };
+        const int sel = juce::jlimit (0, 3, (int) apvts.getRawParameterValue ("midiInput")->load());
+        midiMeter.process (ins[inputFor[sel]], n, engine.outputTime(), t, engine.latencySamples());
+    }
 
     float* outs[kNumOutputs] {};
     for (int i = 0; i < kNumOutputs && i < getBusCount (false); ++i)
@@ -243,6 +252,31 @@ void ModSyncProcessor::pollCalibration()
 {
     if (calibrator.state() == Calibrator::State::Captured)
         calibrator.analyse();
+    if (midiMeter.state() == MidiLatencyMeter::State::Captured)
+        midiMeter.finish();
+}
+
+juce::String ModSyncProcessor::startMidiMeasurement()
+{
+    // Edges are placed where Cubase records them, which needs the host's round trip:
+    // the Host Round Trip setting, or else the loopback the last calibration measured.
+    double roundTrip = apvts.getRawParameterValue ("calReported")->load();
+    if (roundTrip <= 0.0 && calibrator.state() == Calibrator::State::Done && calibrator.result().ref.count >= 3)
+        roundTrip = calibrator.result().ref.median;
+    if (roundTrip <= 0.0)
+        return "Enter the Host Round Trip, or run a calibration with the loopback patched first.";
+    if (! midiMeter.arm ((int) apvts.getRawParameterValue ("midiNotes")->load(), roundTrip))
+        return "A MIDI measurement is already running.";
+    lastWasMidi = true;
+    return {};
+}
+
+void ModSyncProcessor::stopMidiMeasurement()
+{
+    if (midiMeter.state() == MidiLatencyMeter::State::Measuring && midiMeter.notesMeasured() >= 4)
+        midiMeter.finish();
+    else
+        midiMeter.cancel();
 }
 
 bool ModSyncProcessor::startCalibration()
@@ -256,7 +290,10 @@ bool ModSyncProcessor::startCalibration()
     c.reportedRoundTripMs = v ("calReported");
     c.targetMarginMs = v ("calMargin");
     c.cvInputAcCoupled = (int) v ("calCvInput") == 0;
-    return calibrator.start (c);
+    const bool ok = calibrator.start (c);
+    if (ok)
+        lastWasMidi = false;
+    return ok;
 }
 
 void ModSyncProcessor::setParameterValue (const char* id, float value)
