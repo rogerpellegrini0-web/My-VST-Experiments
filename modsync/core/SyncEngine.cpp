@@ -113,7 +113,7 @@ void SyncEngine::process (const Transport& t, const NoteEvent* notes, int numNot
             push (o, EvType::GateOff, when);
             continue;
         }
-        if (cfg.laneMode[(size_t) n.lane] == LaneMode::Trigger)
+        if (cfg.laneMode[(size_t) n.lane] == LaneMode::Trigger || cfg.acCoupledOutputs)
         {
             if (n.on)
                 push (o, EvType::Pulse, when, pulseWidth());
@@ -217,12 +217,14 @@ void SyncEngine::startAt (int sampleOffset, double ppq)
     }
 
     if (! wasPlaying)
-        push (kRun, EvType::GateOn, outBase + sampleOffset + delayFor (kRun));
+        push (kRun, cfg.acCoupledOutputs ? EvType::Pulse : EvType::GateOn,
+              outBase + sampleOffset + delayFor (kRun), pulseWidth());
 }
 
 void SyncEngine::stopAt (int sampleOffset)
 {
-    push (kRun, EvType::GateOff, outBase + sampleOffset + delayFor (kRun));
+    if (! cfg.acCoupledOutputs)
+        push (kRun, EvType::GateOff, outBase + sampleOffset + delayFor (kRun));
     if (cfg.resetOnStop)
         push (kReset, EvType::Pulse, outBase + sampleOffset + delayFor (kClock), pulseWidth());
     pendingStart = waitingForPattern = running = false;
@@ -272,7 +274,7 @@ void SyncEngine::onStep (int64_t step, int sampleOffset)
         else
         {
             const int ci = std::max (2, ms (cfg.chaseIntervalMs));
-            const int chaseWidth = std::max (1, std::min (pulseWidth(), ci / 2));
+            const int chaseWidth = std::max (1, std::min (pulseWidth(), cfg.acCoupledOutputs ? ci / 4 : ci / 2));
             push (kReset, EvType::Pulse, tClock - (int64_t) chaseCount * ci - lead, resetWidth);
             for (int j = 0; j < chaseCount; ++j)
                 clock (tClock - (int64_t) (chaseCount - j) * ci, chaseWidth);

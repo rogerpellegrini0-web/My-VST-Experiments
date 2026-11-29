@@ -17,7 +17,7 @@ ModSyncEditor::ModSyncEditor (ModSyncProcessor& p)
     addGroup ("TIMING",    { "advance", "laneAdvance", "latency" });
     addGroup ("SEQUENCER", { "resolution", "patternSteps", "startMode", "chase", "resetLead",
                              "chaseInterval", "resync", "resetOnStop" });
-    addGroup ("OUTPUTS", { "pulseWidth", "level" });
+    addGroup ("OUTPUTS", { "outCoupling", "pulseWidth", "level" });
     juce::StringArray laneIds;
     for (int i = 1; i <= modsync::kNumLanes; ++i)
         laneIds.addArray ({ "lane" + juce::String (i) + "Mode", "lane" + juce::String (i) + "Trim" });
@@ -182,6 +182,8 @@ void ModSyncEditor::timerCallback()
       << "   |   reported latency " << juce::String (proc.activeLatencyMs(), 0) << " ms";
     if (proc.latencyChangePending())
         s << " (new budget applies when stopped)";
+    if (proc.apvts.getRawParameterValue ("outCoupling")->load() < 0.5f)
+        s << "   |   AC outputs: Run and lanes send triggers";
     if (proc.isWaitingForPattern())
         s << "   |   waiting for the next pattern start";
     statusLabel.setText (s, juce::dontSendNotification);

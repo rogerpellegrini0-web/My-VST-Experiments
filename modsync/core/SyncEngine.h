@@ -77,6 +77,12 @@ struct Settings
 
     std::array<LaneMode, kNumLanes> laneMode { LaneMode::Gate, LaneMode::Gate, LaneMode::Gate, LaneMode::Gate };
     double retriggerGapMs    = 1.0;     // gate drops this long for an overlapping note-on
+
+    // AC-coupled interface outputs (e.g. the original silver Apollo) pass short pulses
+    // but cannot hold a level. Run becomes a start trigger, gate lanes become triggers,
+    // and chase bursts use a low duty cycle so the coupling cannot pull them under the
+    // modules' trigger threshold.
+    bool   acCoupledOutputs  = false;
 };
 
 struct Transport

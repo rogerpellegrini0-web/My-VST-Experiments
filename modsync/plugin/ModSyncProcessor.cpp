@@ -68,6 +68,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout ModSyncProcessor::createLayo
     // Outputs
     l.add (std::make_unique<APF> (id ("pulseWidth"), "Pulse Width", range (0.5f, 20.0f, 0.1f), 5.0f, msAttr (1)));
     l.add (std::make_unique<APF> (id ("level"),      "Output Level", range (0.0f, 1.0f, 0.01f), 1.0f, percent()));
+    l.add (std::make_unique<juce::AudioParameterChoice> (id ("outCoupling"), "Interface Outputs",
+           juce::StringArray { "AC-coupled (pulses only)", "DC-coupled (gates OK)" }, 0));
     for (int i = 1; i <= kNumLanes; ++i)
     {
         const auto pid = "lane" + juce::String (i) + "Mode";
@@ -150,6 +152,7 @@ Settings ModSyncProcessor::readSettings() const
     for (int i = 0; i < kNumLanes; ++i)
         s.trimMs[(size_t) (kLane1 + i)] = apvts.getRawParameterValue ("lane" + juce::String (i + 1) + "Trim")->load();
     s.retriggerGapMs    = v ("retrigGap");
+    s.acCoupledOutputs  = (int) v ("outCoupling") == 0;
     return s;
 }
 

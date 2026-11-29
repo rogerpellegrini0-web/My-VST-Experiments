@@ -47,6 +47,8 @@ struct Rig
     double gateDelayMs = 1.0;         // 511AC
     double attackMs = 1.0;            // voice envelope attack
     double inputHighpassHz = 0.0;     // > 0: the interface inputs are AC-coupled
+    double outputHighpassHz = 0.0;    // > 0: the interface outputs are AC-coupled
+    float  triggerThreshold = 0.3f;   // 568 / Q960 input threshold (full scale = 1)
 
     // ---- observable history (hardware time = sample index at the modular) ----
     struct Clocked { long long hw; int index; };
@@ -70,7 +72,16 @@ struct Rig
     std::array<double, 3> env {};
     double phase = 0.0;
     DelayLine outD[4], inD[4];
-    std::array<double, 4> hpX {}, hpY {};
+    std::array<double, 4> hpX {}, hpY {}, ohX {}, ohY {};
+
+    float outputCoupling (int i, float x)
+    {
+        if (outputHighpassHz <= 0.0) return x;
+        const double a = 1.0 / (1.0 + 2.0 * 3.14159265358979 * outputHighpassHz / sr);
+        ohY[(size_t) i] = a * (ohY[(size_t) i] + x - ohX[(size_t) i]);
+        ohX[(size_t) i] = x;
+        return (float) ohY[(size_t) i];
+    }
 
     void init()
     {
@@ -84,11 +95,11 @@ struct Rig
     // One sample. outs: the plugin's outputs [clock, reset, run, bar]. returns: [ref, voice, cv, gate].
     void tick (const float* outs, float* returns)
     {
-        const float clockIn = outD[0].process (outs[0]);
-        const float resetIn = outD[1].process (outs[1]);
+        const float clockIn = outputCoupling (0, outD[0].process (outs[0]));
+        const float resetIn = outputCoupling (1, outD[1].process (outs[1]));
 
         // 568 ------------------------------------------------------------------------
-        const bool c = clockIn > 0.5f, r = resetIn > 0.5f;
+        const bool c = clockIn > triggerThreshold, r = resetIn > triggerThreshold;
         if (r && ! lastReset)
         {
             resets.push_back (hw);

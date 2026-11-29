@@ -316,6 +316,51 @@ static void testMarginThroughAcCoupledInputs()
     }
 }
 
+static void testAcCoupledOutputs()
+{
+    section ("AC-coupled outputs (original silver Apollo): clock, reset and chase still land");
+    for (double hz : { 2.0, 10.0 })
+    {
+        Harness h;
+        h.s.acCoupledOutputs = true;
+        h.rig.outputHighpassHz = hz;
+        h.rig.outLatency = 300;
+        h.looping = true; h.loopStart = 3.25; h.loopEnd = 4.0;   // steps 13..15: long chase every pass
+        h.init();
+        h.runSamples (4800);
+        h.play (3.25);
+        h.runSamples ((long long) (h.sps() * 3 * 6 + h.sps() * 0.5));
+        h.stopAndFlush();
+        int passes = 0;
+        for (size_t i = 0; i < h.rig.clocks.size(); ++i)
+            if (h.rig.clocks[i].index == 13)
+            {
+                ++passes;
+                CHECK (i >= 13 && h.rig.clocks[i - 13].index == 0, "%.0f Hz: chase did not start from step 1", hz);
+                for (int k = 0; k < 3 && i + (size_t) k < h.rig.clocks.size(); ++k)
+                    CHECK (h.rig.clocks[i + (size_t) k].index == 13 + k, "%.0f Hz pass %d step %d = %d", hz, passes, k,
+                           h.rig.clocks[i + (size_t) k].index);
+            }
+        std::printf ("  high-pass %.0f Hz: %d loop passes, %zu clocks, %zu resets\n", hz, passes, h.rig.clocks.size(), h.rig.resets.size());
+        CHECK (passes == 7, "%.0f Hz: passes %d", hz, passes);   // the start + 6 loop wraps
+        CHECK (h.rig.resets.size() == 7, "%.0f Hz: resets %zu", hz, h.rig.resets.size());
+    }
+
+    // Lanes and Run turn into triggers
+    Harness h;
+    h.s.acCoupledOutputs = true;
+    h.init();
+    h.runSamples (h.block * 4);
+    const long long t0 = h.tau;
+    h.notes.push_back ({ 0, 0, true });
+    h.runBlock (h.block);
+    h.runSamples (h.block * 60);
+    const long long on = t0 + h.eng.latencySamples();
+    const auto& tr = h.laneTrace;
+    CHECK (tr[(size_t) on] == 1.0f && tr[(size_t) (on + 239)] == 1.0f && tr[(size_t) (on + 240)] == 0.0f,
+           "lane gate should be a 5 ms trigger");
+}
+
 static void testMidSongStart (ChaseMode mode)
 {
     section (mode == ChaseMode::Burst ? "start mid-pattern, burst chase" : "start mid-pattern, wait for pattern");
@@ -513,6 +558,7 @@ int main()
     testMidSongStart (ChaseMode::Burst);
     testMidSongStart (ChaseMode::WaitForPattern);
     testCycleLoop();
+    testAcCoupledOutputs();
     testResetIsFirstStep();
     testJitterFreeWithOddBlocksAndTempoChange();
     testLanes();

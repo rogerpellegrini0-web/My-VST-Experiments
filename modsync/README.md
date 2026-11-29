@@ -73,9 +73,12 @@ How it plays:
 * Outputs must reach **≥ 3 V with a fast rise** for the Q960's shift/trigger inputs
   (Q960 datasheet). At *Output Level* 100 % a DC-coupled modular interface gives
   +10 V. Most line outputs give about 5–8 V at full scale, which is enough.
-* **AC-coupled interfaces** still pass the short Clock, Reset and Bar pulses (5 ms).
-  *Run* and MIDI lanes in *Gate* mode need DC coupling. Use *Trigger* mode on an
-  AC-coupled interface.
+* **AC-coupled interfaces** (e.g. the original silver Apollo) still pass the short
+  Clock, Reset and Bar pulses. Set *Interface Outputs* to *AC-coupled (pulses only)*,
+  which is the default: *Run* then becomes a start trigger, every MIDI lane sends
+  triggers, and chase bursts use short pulses so the coupling can't sag them below
+  the threshold. Choose *DC-coupled* only for DC-coupled outputs, which allow
+  real gates.
 * The **CV calibration input (IN 3)** can be AC-coupled, like almost every audio
   input: leave *CV Return Input* on *AC-coupled*. ModSync fits the input's high-pass
   and undoes it to get the Q960's CV steps back. Choose *DC-coupled* only for a
@@ -205,6 +208,7 @@ with a slow CV, the 511AC and the voices. They check:
 * the first step played is step 1, and the Q960 is on stage 1 at the first gate
 * the margin check flags a 1 ms gate delay and clears an 8 ms one
 * the margin reads the same through AC-coupled inputs (1–8 Hz high-pass) as DC
+* through AC-coupled outputs (2–10 Hz high-pass), resets, chases and loops still land
 * starts in mid-pattern work in both Chase and Wait modes
 * cycle loops (aligned and not) never double or drop a clock
 * sequencers that play step 1 on the reset are handled
