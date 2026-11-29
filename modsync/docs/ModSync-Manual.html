@@ -180,7 +180,7 @@ footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 3
 
 <nav class="toc" aria-label="Contents">
   <div class="brand">MODSYNC</div>
-  <div class="sub">User manual · v1.6</div>
+  <div class="sub">User manual · v1.7</div>
   <ol>
     <li><a href="#overview">1 · Overview</a></li>
     <li><a href="#need">2 · What you need</a></li>
@@ -925,12 +925,15 @@ footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 3
   <div class="table-wrap"><table>
     <tr><th>Line</th><th>What it means</th><th>Good values</th></tr>
     <tr><td><b>loopback</b></td><td>Time from a pulse leaving ModSync until it comes back through mult 1: the Apollo's (and the buffer's) round trip.</td><td>Steady; spread ≈ 0</td></tr>
-    <tr><td><b>voice</b></td><td>The same for the voice audio: Apollo + 568 + 511AC + envelope attack. <i>n</i> is how many of the 24 steps played.</td><td>Spread under 1 ms</td></tr>
+    <tr><td><b>voice</b></td><td>The same for the voice audio: Apollo + 568 + 511AC + envelope attack. <i>n</i> is how many of the 24 steps played.</td><td>Spread under 2 ms (the spread ignores the odd outlier; outliers are listed separately)</td></tr>
     <tr><td><b>CV settled</b></td><td>When the Q960 CV has reached within 2 % of its new value.</td><td>—</td></tr>
     <tr><td><b>gate opens</b></td><td>When the delayed (511AC) gate rises.</td><td>Later than <i>CV settled</i></td></tr>
     <tr><td><b>Modular response</b></td><td>voice − loopback: the time the modular itself needs.</td><td>a few ms (mostly the 511AC)</td></tr>
     <tr><td><b>Unreported interface latency</b></td><td>Only shown when <i>Host Round Trip</i> is entered: latency the driver didn't report.</td><td>usually under 1 ms</td></tr>
     <tr><td><b>=&gt; Advance</b></td><td>The value <kbd>Apply Advance</kbd> writes into the plugin.</td><td>—</td></tr>
+    <tr><td><b>CV input high-pass undone</b></td><td>With <i>CV Return Input</i> on AC-coupled, ModSync works out the input's DC-blocking filter (often
+        two stages: the coupling capacitor and the converter's DC filter) from the whole capture, and undoes it before judging the CV.
+        Typical values are a few Hz or less.</td><td>—</td></tr>
     <tr><td><b>Q960 CV → gate margin</b></td><td>gate opens − CV settled. The worst and typical values over all steps.</td><td>worst ≥ Target CV Margin</td></tr>
   </table></div>
 
@@ -1253,6 +1256,7 @@ footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 3
     <tr><td>Calibration: loopback "no response"</td><td>Loopback cable from mult 1 missing; Ret A not monitored or not sent; side-chain not active</td><td>Check §5 step 5: Monitor on, pre-fader send, side-chain on.</td></tr>
     <tr><td>Calibration: voice "no response" or small <i>n</i></td><td>Few steps on in Row B–D; long release; voice level low</td><td>Turn on more steps; shorten the release; raise the voice input gain.</td></tr>
     <tr><td>Voice spread over 1 ms</td><td>The 568 catches the clock unevenly</td><td>Raise Pulse Width; check the level; use the shortest cable route.</td></tr>
+    <tr><td>Margin of tens of ms, or CV "settled" far later than the gate</td><td>Not a real glide: a measurement problem with the CV return</td><td>Make sure CV Return Input is AC-coupled (it is for the Apollo), the Q960 row has different pitches on each stage, and the return isn't clipping. Never set the 511AC to tens of ms.</td></tr>
     <tr><td>Margin "not measured"</td><td>Ret B missing; CV doesn't change between stages; wrong CV Return Input</td><td>Patch Ret B; set different pitches on the Q960 Row 1 stages; use AC-coupled.</td></tr>
     <tr><td>Timing off after a session change</td><td>Buffer size or sample rate changed</td><td>Recalibrate.</td></tr>
     <tr><td>Measure MIDI: "Enter the Host Round Trip…"</td><td>ModSync doesn't know the Apollo's round trip yet</td><td>Enter Host Round Trip, or run a calibration with the loopback patched.</td></tr>
@@ -1301,7 +1305,7 @@ Extra 511AC delay              = max(0, Target CV Margin − worst margin)</div>
   </ul>
 </section>
 
-<footer>ModSync user manual · v1.6 · Built for a Moon Modular / Synthesizers.com rig with Cubase and an original silver UAD Apollo.</footer>
+<footer>ModSync user manual · v1.7 · Built for a Moon Modular / Synthesizers.com rig with Cubase and an original silver UAD Apollo.</footer>
 </div>
 </main>
 </div>

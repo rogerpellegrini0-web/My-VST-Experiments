@@ -47,6 +47,9 @@ struct Rig
     double gateDelayMs = 1.0;         // 511AC
     double attackMs = 1.0;            // voice envelope attack
     double inputHighpassHz = 0.0;     // > 0: the interface inputs are AC-coupled
+    double inputHighpass2Hz = 0.0;    // > 0: a second high-pass stage (e.g. the ADC's DC filter)
+    double cvReturnScale = 1.0;       // how big the CV looks at the input (full scale = 1)
+    double inputNoise = 0.0;          // RMS noise added at the inputs
     double outputHighpassHz = 0.0;    // > 0: the interface outputs are AC-coupled
     float  triggerThreshold = 0.3f;   // 568 / Q960 input threshold (full scale = 1)
 
@@ -73,7 +76,15 @@ struct Rig
     std::array<double, 3> env {};
     double phase = 0.0;
     DelayLine outD[4], inD[4];
-    std::array<double, 4> hpX {}, hpY {}, ohX {}, ohY {};
+    std::array<double, 4> hpX {}, hpY {}, ohX {}, ohY {}, h2X {}, h2Y {};
+    unsigned noiseSeed = 12345;
+    double noise()
+    {
+        // cheap Gaussian-ish noise: sum of 4 uniforms
+        double acc = 0.0;
+        for (int k = 0; k < 4; ++k) { noiseSeed = noiseSeed * 1664525u + 1013904223u; acc += (noiseSeed >> 8) / 16777216.0 - 0.5; }
+        return acc * 1.732;
+    }
 
     float outputCoupling (int i, float x)
     {
@@ -179,7 +190,7 @@ struct Rig
         phase -= std::floor (phase);
         voice *= (float) (0.3 * std::sin (2.0 * 3.14159265358979 * phase));
 
-        const float back[4] = { clockIn, voice, (float) cv, voiceGate[0] ? 1.0f : 0.0f };
+        const float back[4] = { clockIn, voice, (float) (cv * cvReturnScale), voiceGate[0] ? 1.0f : 0.0f };
         for (int i = 0; i < 4; ++i)
         {
             double v = back[i];
@@ -190,6 +201,15 @@ struct Rig
                 hpX[(size_t) i] = v;
                 v = hpY[(size_t) i];
             }
+            if (inputHighpass2Hz > 0.0)
+            {
+                const double a = 1.0 / (1.0 + 2.0 * 3.14159265358979 * inputHighpass2Hz / sr);
+                h2Y[(size_t) i] = a * (h2Y[(size_t) i] + v - h2X[(size_t) i]);
+                h2X[(size_t) i] = v;
+                v = h2Y[(size_t) i];
+            }
+            if (inputNoise > 0.0)
+                v += inputNoise * noise();
             returns[i] = inD[i].process ((float) v);
         }
         ++hw;

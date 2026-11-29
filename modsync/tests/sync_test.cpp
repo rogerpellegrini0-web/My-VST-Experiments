@@ -317,6 +317,35 @@ static void testMarginThroughAcCoupledInputs()
     }
 }
 
+static void testMarginThroughTwoStageHighpass()
+{
+    // Many interfaces have a coupling capacitor *and* a DC filter in the converter. With
+    // one-stage correction this made a Q960 step look like it took 50-70 ms to settle
+    // (seen on a real silver Apollo). The calibrator now identifies and undoes both stages.
+    section ("Q960 margin through a two-stage input high-pass (coupling cap + converter DC filter)");
+    struct Case { double a, b, scale, noise; };
+    for (Case cs : { Case { 3.0, 0.5, 1.0, 0.0 }, Case { 2.0, 1.0, 1.0, 0.0 }, Case { 5.0, 2.0, 1.0, 0.0 },
+                     Case { 3.0, 1.0, 0.1, 1e-5 }, Case { 1.0, 1.0, 0.1, 3e-5 } })
+    {
+        Harness h;
+        h.rig.gateDelayMs = 3.0;
+        h.rig.inputHighpassHz = cs.a;
+        h.rig.inputHighpass2Hz = cs.b;
+        h.rig.cvReturnScale = cs.scale;
+        h.rig.inputNoise = cs.noise;
+        h.init();
+        CalibrationConfig c;
+        c.cvInputAcCoupled = true;
+        CHECK (h.calibrate (c), "calibration did not complete");
+        const auto& r = h.cal.result();
+        std::printf ("  %.1f + %.1f Hz (CV x%.1f, noise %.0e): identified %.2f + %.2f Hz, settle %.2f ms, margin %.2f ms (true -3.16), n=%d\n",
+                     cs.a, cs.b, cs.scale, cs.noise, r.inputHighpassHz1, r.inputHighpassHz2, r.cvSettle.median, r.margin.min, r.margin.count);
+        CHECK (r.marginValid && r.margin.count >= 8, "margin count %d", r.margin.count);
+        CHECK (std::abs (r.cvSettle.median - 23.56) < 0.8, "settle %.2f", r.cvSettle.median);
+        CHECK (std::abs (r.margin.min + 3.16) < 0.8, "margin %.2f", r.margin.min);
+    }
+}
+
 static void testAcCoupledOutputs()
 {
     section ("AC-coupled outputs (original silver Apollo): clock, reset and chase still land");
@@ -630,6 +659,7 @@ int main()
     testDriverErrorIsFound();
     testMargin();
     testMarginThroughAcCoupledInputs();
+    testMarginThroughTwoStageHighpass();
     testMidSongStart (ChaseMode::Burst);
     testMidSongStart (ChaseMode::WaitForPattern);
     testCycleLoop();

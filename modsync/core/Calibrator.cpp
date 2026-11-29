@@ -17,6 +17,9 @@ Stat makeStat (std::vector<double> v)
     s.median = n % 2 ? v[n / 2] : 0.5 * (v[n / 2 - 1] + v[n / 2]);
     s.min = v.front();
     s.max = v.back();
+    auto pct = [&] (double q) { return v[(size_t) std::lround (q * (double) (n - 1))]; };
+    s.p10 = pct (0.1);
+    s.p90 = pct (0.9);
     return s;
 }
 
@@ -176,40 +179,81 @@ bool Calibrator::findEdge (const float* x, int64_t length, int64_t at, int pre, 
     return false;
 }
 
-bool Calibrator::findSettle (const float* x, int64_t length, int64_t at, int pre, int window,
+namespace
+{
+    struct Line { double a = 0.0, b = 0.0; double at (int64_t i) const { return a + b * (double) i; } };
+
+    // Least-squares straight line through x[from..to).
+    Line fitLine (const float* x, int64_t from, int64_t to)
+    {
+        Line l;
+        const double n = (double) (to - from);
+        if (n < 2) { l.a = n > 0 ? x[from] : 0.0; return l; }
+        double st = 0, sx = 0, stt = 0, stx = 0;
+        for (int64_t i = from; i < to; ++i)
+        {
+            const double t = (double) i;
+            st += t; sx += x[i]; stt += t * t; stx += t * x[i];
+        }
+        const double d = n * stt - st * st;
+        l.b = d != 0.0 ? (n * stx - st * sx) / d : 0.0;
+        l.a = (sx - l.b * st) / n;
+        return l;
+    }
+}
+
+bool Calibrator::findSettle (const float* x, int64_t length, int64_t at, int pre, int window, double sampleRate,
                              double& changeStart, double& settled)
 {
+    // The Q960 moves within a few ms; anything the input path adds (AC coupling, a DC
+    // filter, leftovers of an imperfect high-pass correction) drifts over tens to hundreds
+    // of ms. So: find the fast transition, then judge "settled" against straight lines
+    // fitted just before it and 20-40 ms after it. Slow drift then can't look like a
+    // CV that is still moving.
+    const double ms = sampleRate / 1000.0;
     const int64_t p0 = std::max<int64_t> (0, at - pre);
     const int64_t end = std::min<int64_t> (length, at + window);
-    const int64_t tail = at + (int64_t) (0.8 * (end - at));
-    if (at <= p0 || end - tail < 4)
+    const int64_t half = std::max<int64_t> (2, (int64_t) std::llround (1.0 * ms));
+    const int64_t preLen = (int64_t) std::llround (20.0 * ms), gap = (int64_t) std::llround (5.0 * ms);
+    const int64_t tailA = (int64_t) std::llround (20.0 * ms), tailB = (int64_t) std::llround (40.0 * ms);
+
+    // 1. the transition: where the signal changes fastest
+    int64_t tc = -1;
+    double best = 0.0;
+    for (int64_t i = std::max (at, p0 + gap + half); i + tailB < end && i + half < end; ++i)
+    {
+        const double d = std::abs ((double) x[i + half] - (double) x[i - half]);
+        if (d > best) { best = d; tc = i; }
+    }
+    if (tc < 0)
         return false;
 
-    double base = 0.0, fin = 0.0;
-    for (int64_t i = p0; i < at; ++i) base += x[i];
-    for (int64_t i = tail; i < end; ++i) fin += x[i];
-    base /= (double) (at - p0);
-    fin  /= (double) (end - tail);
+    // 2. trends before and after it
+    const int64_t preB = tc - gap, preA = std::max (p0, preB - preLen);
+    if (preB - preA < (int64_t) std::llround (3.0 * ms))
+        return false;
+    const Line before = fitLine (x, preA, preB);
+    const Line after  = fitLine (x, tc + tailA, tc + tailB);
 
-    const double step = std::abs (fin - base);
+    const double step = std::abs (after.at (tc) - before.at (tc));
     if (step < 0.003)
         return false;   // the CV did not move on this step
 
-    double noise = 0.0;
-    for (int64_t i = p0; i < at; ++i)
-        noise = std::max (noise, std::abs (x[i] - base));
-    if (noise > 0.25 * step)
-        return false;
+    double noise = 0.0, tailNoise = 0.0;
+    for (int64_t i = preA; i < preB; ++i) noise = std::max (noise, std::abs (x[i] - before.at (i)));
+    for (int64_t i = tc + tailA; i < tc + tailB; ++i) tailNoise = std::max (tailNoise, std::abs (x[i] - after.at (i)));
+    if (noise > 0.25 * step || tailNoise > 0.25 * step)
+        return false;   // too noisy, or still moving 20 ms later (not a clean step)
 
-    int64_t s = -1;
-    for (int64_t i = at; i < tail; ++i)
-        if (std::abs (x[i] - base) > 0.05 * step) { s = i; break; }
-    if (s < 0)
-        return false;
+    // 3. where it starts to move, and the last moment it is still outside the tolerance
+    int64_t s = tc;
+    for (int64_t i = preB; i <= tc; ++i)
+        if (std::abs (x[i] - before.at (i)) > std::max (0.05 * step, 1.5 * noise)) { s = i; break; }
 
+    const double tol = std::max (0.02 * step, 1.5 * std::max (noise, tailNoise));
     int64_t last = s;
-    for (int64_t i = s; i < tail; ++i)
-        if (std::abs (x[i] - fin) > 0.02 * step)
+    for (int64_t i = s; i < tc + tailA; ++i)
+        if (std::abs (x[i] - after.at (i)) > tol)
             last = i;
 
     changeStart = (double) (s - at);
@@ -217,54 +261,207 @@ bool Calibrator::findSettle (const float* x, int64_t length, int64_t at, int pre
     return true;
 }
 
-bool Calibrator::undoHighpass (const float* y, int64_t length, int64_t from, int64_t to,
-                               int64_t fitFrom, std::vector<float>& out)
-{
-    from = std::max<int64_t> (0, from);
-    to = std::min (to, length);
-    if (to - fitFrom < 64 || fitFrom <= from)
-        return false;
+// ---------------------------------------------------------------------------------------
+// Input high-pass identification.
+//
+// Audio inputs are usually AC-coupled, often with a second DC-blocking stage in the
+// converter. A CV step then arrives as a jump that sags back towards zero along the
+// filter's step response. The true CV is a staircase: flat between the Q960's steps.
+// For a candidate pair of high-pass corners, the measured signal is linear in the
+// unknown step heights, so a least-squares fit over the whole capture (away from the
+// transitions themselves) tells how well that pair explains the data. The best pair is
+// then inverted exactly. A DC-coupled input simply comes out as "no high-pass".
 
-    // Least-squares fit of ln|y| over the tail (all of one sign, above the noise).
-    const double sign = y[fitFrom] >= 0.0f ? 1.0 : -1.0;
-    double sx = 0, sy = 0, sxx = 0, sxy = 0, syy = 0;
-    int n = 0;
-    for (int64_t i = fitFrom; i < to; ++i)
+namespace
+{
+    double stepResponse (double w1, double w2, double t)
     {
-        const double v = sign * y[i];
-        if (v < 1e-4)
-            continue;
-        const double t = (double) (i - fitFrom), l = std::log (v);
-        sx += t; sy += l; sxx += t * t; sxy += t * l; syy += l * l;
-        ++n;
+        if (t < 0.0) return 0.0;
+        if (w1 <= 0.0) return 1.0;
+        if (w2 <= 0.0) return std::exp (-w1 * t);
+        if (std::abs (w1 - w2) < 1e-9 * w1) return (1.0 - w1 * t) * std::exp (-w1 * t);
+        return (w1 * std::exp (-w1 * t) - w2 * std::exp (-w2 * t)) / (w1 - w2);
     }
-    double a = 1.0;     // no measurable decay: treat the input as DC-coupled
-    if (n >= 64 && std::abs (y[fitFrom]) > 0.002)
+
+    // Solve A x = b (symmetric positive semi-definite, small) with a little ridge.
+    bool solve (std::vector<double>& A, std::vector<double>& b, int n)
     {
-        const double vx = sxx - sx * sx / n, vy = syy - sy * sy / n, cxy = sxy - sx * sy / n;
-        if (vx <= 0.0)
-            return false;
-        const double slope = cxy / vx;
-        const double r2 = vy > 0.0 ? cxy * cxy / (vx * vy) : 1.0;
-        const double span = (double) (to - fitFrom);
-        if (slope < 0.0 && std::exp (slope * span) < 0.99)   // a real decay, not just noise
+        double maxDiag = 0.0;
+        for (int i = 0; i < n; ++i) maxDiag = std::max (maxDiag, A[(size_t) (i * n + i)]);
+        for (int i = 0; i < n; ++i) A[(size_t) (i * n + i)] += 1e-10 * maxDiag + 1e-30;
+        for (int c = 0; c < n; ++c)
         {
-            if (r2 < 0.9)
-                return false;       // the tail is not a clean decay (CV still moving?)
-            a = std::clamp (std::exp (slope), 0.99, 1.0);
+            int piv = c;
+            for (int r = c + 1; r < n; ++r)
+                if (std::abs (A[(size_t) (r * n + c)]) > std::abs (A[(size_t) (piv * n + c)])) piv = r;
+            if (std::abs (A[(size_t) (piv * n + c)]) < 1e-300) return false;
+            if (piv != c)
+            {
+                for (int k = 0; k < n; ++k) std::swap (A[(size_t) (c * n + k)], A[(size_t) (piv * n + k)]);
+                std::swap (b[(size_t) c], b[(size_t) piv]);
+            }
+            for (int r = c + 1; r < n; ++r)
+            {
+                const double f = A[(size_t) (r * n + c)] / A[(size_t) (c * n + c)];
+                if (f == 0.0) continue;
+                for (int k = c; k < n; ++k) A[(size_t) (r * n + k)] -= f * A[(size_t) (c * n + k)];
+                b[(size_t) r] -= f * b[(size_t) c];
+            }
+        }
+        for (int r = n - 1; r >= 0; --r)
+        {
+            double v = b[(size_t) r];
+            for (int k = r + 1; k < n; ++k) v -= A[(size_t) (r * n + k)] * b[(size_t) k];
+            b[(size_t) r] = v / A[(size_t) (r * n + r)];
+        }
+        return true;
+    }
+}
+
+std::vector<int64_t> Calibrator::findSteps (const float* y, int64_t length, const std::vector<int64_t>& pulses,
+                                             int pre, int window, double sampleRate)
+{
+    std::vector<int64_t> steps;
+    const int64_t h = std::max<int64_t> (2, (int64_t) std::llround (1e-3 * sampleRate));
+    for (const auto at : pulses)
+    {
+        const int64_t p0 = std::max<int64_t> (h, at - pre), end = std::min<int64_t> (length - h, at + window);
+        double preMax = 0.0, best = 0.0;
+        int64_t tc = -1;
+        for (int64_t i = p0; i < at && i < end; ++i)
+            preMax = std::max (preMax, (double) std::abs (y[i + h] - y[i - h]));
+        for (int64_t i = std::max (at, p0); i < end; ++i)
+        {
+            const double d = std::abs ((double) y[i + h] - (double) y[i - h]);
+            if (d > best) { best = d; tc = i; }
+        }
+        if (tc >= 0 && best > 0.002 && best > 4.0 * preMax)
+            steps.push_back (tc);
+    }
+    return steps;
+}
+
+Calibrator::HighpassModel Calibrator::identifyHighpass (const float* y, int64_t length, double sampleRate,
+                                                        const std::vector<int64_t>& steps)
+{
+    HighpassModel best;
+    if (steps.size() < 2 || length < 1000)
+        return best;
+
+    // Decimate to ~500 Hz; the filter is slow, the transitions are masked out anyway.
+    const int64_t D = std::max<int64_t> (1, (int64_t) std::llround (sampleRate / 500.0));
+    const int64_t nd = length / D;
+    std::vector<double> yd ((size_t) nd), td ((size_t) nd);
+    std::vector<char> use ((size_t) nd, 1);
+    for (int64_t j = 0; j < nd; ++j)
+    {
+        double acc = 0.0;
+        for (int64_t k = 0; k < D; ++k) acc += y[j * D + k];
+        yd[(size_t) j] = acc / (double) D;
+        td[(size_t) j] = ((double) (j * D) + 0.5 * (double) D) / sampleRate;
+    }
+    const double guardBefore = 0.005, guardAfter = 0.030;
+    // The start of the capture may hold an edge the model can't see (whatever happened
+    // just before recording began); the decaying remainder is covered by the
+    // initial-condition terms below.
+    for (int64_t j = 0; j < nd && td[(size_t) j] < 0.030; ++j) use[(size_t) j] = 0;
+    for (const auto tc : steps)
+    {
+        const double t = (double) tc / sampleRate;
+        for (int64_t j = 0; j < nd; ++j)
+            if (td[(size_t) j] > t - guardBefore && td[(size_t) j] < t + guardAfter) use[(size_t) j] = 0;
+    }
+
+    const int K = (int) steps.size();
+    auto sse = [&] (double f1, double f2) -> double
+    {
+        const double w1 = 2.0 * 3.14159265358979 * f1, w2 = 2.0 * 3.14159265358979 * f2;
+        const int extra = 1 + (w1 > 0.0 ? 1 : 0) + (w2 > 0.0 ? 1 : 0);
+        const int n = K + extra;
+        std::vector<double> A ((size_t) (n * n), 0.0), b ((size_t) n, 0.0), col ((size_t) n);
+        auto fill = [&] (int64_t j)
+        {
+            const double t = td[(size_t) j];
+            int c = 0;
+            col[(size_t) c++] = 1.0;
+            if (w1 > 0.0) col[(size_t) c++] = std::exp (-w1 * t);
+            if (w2 > 0.0) col[(size_t) c++] = std::exp (-w2 * t);
+            for (int k = 0; k < K; ++k)
+                col[(size_t) c++] = stepResponse (w1, w2, t - (double) steps[(size_t) k] / sampleRate);
+        };
+        for (int64_t j = 0; j < nd; ++j)
+        {
+            if (! use[(size_t) j]) continue;
+            fill (j);
+            for (int r = 0; r < n; ++r)
+            {
+                const double cr = col[(size_t) r];
+                if (cr == 0.0) continue;
+                b[(size_t) r] += cr * yd[(size_t) j];
+                for (int c = r; c < n; ++c) A[(size_t) (r * n + c)] += cr * col[(size_t) c];
+            }
+        }
+        for (int r = 0; r < n; ++r)
+            for (int c = 0; c < r; ++c) A[(size_t) (r * n + c)] = A[(size_t) (c * n + r)];
+        if (! solve (A, b, n))
+            return 1e300;
+        double e = 0.0;
+        for (int64_t j = 0; j < nd; ++j)
+        {
+            if (! use[(size_t) j]) continue;
+            fill (j);
+            double m = 0.0;
+            for (int c = 0; c < n; ++c) m += col[(size_t) c] * b[(size_t) c];
+            e += (yd[(size_t) j] - m) * (yd[(size_t) j] - m);
+        }
+        return e;
+    };
+
+    // Coarse grid over corner frequencies (0 = no such stage), then refine.
+    const double grid[] { 0.0, 0.1, 0.15, 0.22, 0.33, 0.5, 0.7, 1.0, 1.4, 2.0, 2.8, 4.0, 5.6, 8.0, 11.0, 16.0, 22.0 };
+    best.residual = 1e300;
+    for (double f1 : grid)
+        for (double f2 : grid)
+        {
+            if (f2 > f1 || (f1 == 0.0 && f2 > 0.0) || (f1 > 0.0 && f2 == f1)) continue;
+            const double e = sse (f1, f2);
+            if (e < best.residual) { best.residual = e; best.f1 = f1; best.f2 = f2; }
+        }
+    for (int it = 0; it < 4 && best.f1 > 0.0; ++it)
+    {
+        const double k = it < 2 ? 1.18 : 1.06;
+        const HighpassModel centre = best;
+        for (double m1 : { 1.0 / k, 1.0, k })
+            for (double m2 : { 1.0 / k, 1.0, k })
+            {
+                const double f1 = centre.f1 * m1, f2 = centre.f2 * m2;
+                if (f2 >= f1 * 0.999 && f2 > 0.0) continue;
+                const double e = sse (f1, f2);
+                if (e < best.residual) { best.residual = e; best.f1 = f1; best.f2 = f2; }
+            }
+    }
+    return best;
+}
+
+void Calibrator::undoHighpass (const float* y, int64_t length, double sampleRate, const HighpassModel& m,
+                               std::vector<float>& out)
+{
+    out.assign (y, y + length);
+    for (double f : { m.f1, m.f2 })
+    {
+        if (f <= 0.0 || length < 2) continue;
+        // inverse of y[n] = a (y[n-1] + x[n] - x[n-1])
+        const double a = 1.0 / (1.0 + 2.0 * 3.14159265358979 * f / sampleRate);
+        double xPrev = out[0], yPrev = out[0];
+        for (int64_t i = 1; i < length; ++i)
+        {
+            const double yi = out[(size_t) i];
+            const double xi = xPrev + yi / a - yPrev;
+            out[(size_t) i] = (float) xi;
+            xPrev = xi;
+            yPrev = yi;
         }
     }
-
-    // y[n] = a (y[n-1] + x[n] - x[n-1])  =>  x[n] = x[n-1] + y[n]/a - y[n-1]
-    out.resize ((size_t) (to - from));
-    double xv = y[from];
-    out[0] = (float) xv;
-    for (int64_t i = from + 1; i < to; ++i)
-    {
-        xv += y[i] / a - y[i - 1];
-        out[(size_t) (i - from)] = (float) xv;
-    }
-    return true;
 }
 
 void Calibrator::analyse()
@@ -278,24 +475,27 @@ void Calibrator::analyse()
     const int n = sent.load();
 
     std::vector<double> ref, voice, cvS, cvSettle, gate, margin;
+
+    // The CV return: undo the input's high-pass (AC coupling, converter DC filter) first.
     std::vector<float> restored;
+    const float* cvSignal = capture[kInCv].data();
+    HighpassModel hp;
+    if (cfg.cvInputAcCoupled && recorded > 0)
+    {
+        std::vector<int64_t> pulses;
+        for (int k = 0; k < n; ++k) pulses.push_back (emitted[(size_t) k] - recStart);
+        const auto steps = findSteps (cvSignal, recorded, pulses, pre, win, sr);
+        hp = identifyHighpass (cvSignal, recorded, sr, steps);
+        undoHighpass (cvSignal, recorded, sr, hp, restored);
+        cvSignal = restored.data();
+    }
     for (int k = 0; k < n; ++k)
     {
         const int64_t at = emitted[(size_t) k] - recStart;
         double o = 0.0, cs = 0.0, ce = 0.0, g = 0.0;
         if (findOnset (capture[kInRef].data(), recorded, at, pre, win, o))   ref.push_back (o * toMs);
         if (findOnset (capture[kInVoice].data(), recorded, at, pre, win, o)) voice.push_back (o * toMs);
-        bool hasCv = false;
-        if (cfg.cvInputAcCoupled)
-        {
-            const int64_t from = std::max<int64_t> (0, at - pre);
-            if (undoHighpass (capture[kInCv].data(), recorded, from, at + win, at + win / 2, restored))
-                hasCv = findSettle (restored.data(), (int64_t) restored.size(), at - from, pre, win, cs, ce);
-        }
-        else
-        {
-            hasCv = findSettle (capture[kInCv].data(), recorded, at, pre, win, cs, ce);
-        }
+        bool hasCv = findSettle (cvSignal, recorded, at, pre, win, sr, cs, ce);
         const int span = std::max (2, (int) std::llround (0.25e-3 * sr));
         const bool hasGate = findEdge (capture[kInGate].data(), recorded, at, pre, win, span, g);
         if (hasCv)   { cvS.push_back (cs * toMs); cvSettle.push_back (ce * toMs); }
@@ -305,6 +505,8 @@ void Calibrator::analyse()
 
     CalibrationResult r;
     r.pulsesSent = n;
+    r.inputHighpassHz1 = hp.f1;
+    r.inputHighpassHz2 = hp.f2;
     r.ref      = makeStat (ref);
     r.voice    = makeStat (voice);
     r.cvStart  = makeStat (cvS);

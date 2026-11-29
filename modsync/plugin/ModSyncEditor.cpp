@@ -297,7 +297,10 @@ void ModSyncEditor::refreshCalibration()
     {
         if (st.count == 0)
             return juce::String (name) + "no response\n";
-        return juce::String (name) + ms (st.median) + "  (spread " + ms (st.max - st.min) + ", n=" + juce::String (st.count) + ")\n";
+        juce::String line = juce::String (name) + ms (st.median) + "  (spread " + ms (st.spread()) + ", n=" + juce::String (st.count);
+        if (st.max - st.min > st.spread() + 1.0)
+            line << ", outliers to " << ms (st.max - st.median > st.median - st.min ? st.max : st.min);
+        return line + ")\n";
     };
 
     juce::String t;
@@ -340,8 +343,13 @@ void ModSyncEditor::refreshCalibration()
                 t << "No advance: need the voice return plus the loopback\n"
                      "(or the host's round-trip latency).\n";
             }
-            if (r.voice.count > 0 && r.voice.max - r.voice.min > 1.0)
-                t << "Voice timing spread over 1 ms: check the 568 clock input.\n";
+            if (r.voice.count > 0 && r.voice.spread() > 2.0)
+                t << "Voice timing spread over 2 ms: check the 568 clock input,\n"
+                     "and use a fast envelope attack while calibrating.\n";
+            if (r.inputHighpassHz1 > 0.0)
+                t << "CV input high-pass undone: " << juce::String (r.inputHighpassHz1, 2) << " Hz"
+                  << (r.inputHighpassHz2 > 0.0 ? " + " + juce::String (r.inputHighpassHz2, 2) + " Hz" : juce::String())
+                  << "\n";
             t << "\n";
             if (r.marginValid)
             {

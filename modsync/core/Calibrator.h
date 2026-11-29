@@ -42,6 +42,8 @@ struct Stat
 {
     int    count  = 0;
     double median = 0.0, min = 0.0, max = 0.0;   // milliseconds after the pulse left
+    double p10 = 0.0, p90 = 0.0;                 // typical range, ignoring the odd outlier
+    double spread() const { return p90 - p10; }
 };
 
 struct CalibrationResult
@@ -54,6 +56,9 @@ struct CalibrationResult
     double moduleDelayMs = 0.0;         // voice - ref: what the modular itself takes
     bool   driverErrorKnown = false;
     double driverErrorMs = 0.0;         // ref - reported: latency the driver did not report
+
+    double inputHighpassHz1 = 0.0;      // what the CV input's high-pass was identified as (0 = none)
+    double inputHighpassHz2 = 0.0;
 
     bool   marginValid = false;
     double suggestedExtraGateDelayMs = 0.0;   // add this to the 511AC delay
@@ -88,15 +93,18 @@ public:
     // `span` samples rather than the level, so the slow undershoot after an earlier gate
     // is not mistaken for a new one.
     static bool findEdge (const float* x, int64_t length, int64_t at, int pre, int window, int span, double& edge);
-    static bool findSettle (const float* x, int64_t length, int64_t at, int pre, int window,
+    static bool findSettle (const float* x, int64_t length, int64_t at, int pre, int window, double sampleRate,
                             double& changeStart, double& settled);
 
-    // Most audio inputs are AC-coupled: a CV step comes in as a jump that slowly decays
-    // back to zero. After a CV step the true CV is constant, so the tail of the window is
-    // a pure exponential decay. Fit it, and invert that first-order high-pass to get the
-    // CV back. Writes x[from..to) into `out` (index 0 = from). False if no clean fit.
-    static bool undoHighpass (const float* y, int64_t length, int64_t from, int64_t to,
-                              int64_t fitFrom, std::vector<float>& out);
+    // AC-coupled inputs: find the CV steps, fit a one- or two-stage high-pass that explains
+    // the whole capture, and invert it (see Calibrator.cpp).
+    struct HighpassModel { double f1 = 0.0, f2 = 0.0, residual = 0.0; };   // corners in Hz, 0 = none
+    static std::vector<int64_t> findSteps (const float* y, int64_t length, const std::vector<int64_t>& pulses,
+                                           int pre, int window, double sampleRate);
+    static HighpassModel identifyHighpass (const float* y, int64_t length, double sampleRate,
+                                           const std::vector<int64_t>& steps);
+    static void undoHighpass (const float* y, int64_t length, double sampleRate, const HighpassModel& m,
+                              std::vector<float>& out);
 
 private:
     void set (State s) { st.store ((int) s, std::memory_order_release); }
