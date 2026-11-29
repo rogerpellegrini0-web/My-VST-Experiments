@@ -180,7 +180,7 @@ footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 3
 
 <nav class="toc" aria-label="Contents">
   <div class="brand">MODSYNC</div>
-  <div class="sub">User manual · v1.1</div>
+  <div class="sub">User manual · v1.2</div>
   <ol>
     <li><a href="#overview">1 · Overview</a></li>
     <li><a href="#need">2 · What you need</a></li>
@@ -329,7 +329,7 @@ footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 3
   <div class="table-wrap"><table>
     <tr><th>ModSync output</th><th>Goes to</th><th>Need</th><th>Signal</th><th>Your Apollo output</th></tr>
     <tr><td><span class="dot" style="background:var(--clock)"></span><b>1 · Clock</b></td><td>568 CLOCK IN (+ mult back to a line input)</td><td>Essential</td><td>5 ms pulse per step</td><td class="fill">Line Out ___</td></tr>
-    <tr><td><span class="dot" style="background:var(--reset)"></span><b>2 · Reset</b></td><td>568A RESET 1–4 + Q960 last-stage trigger</td><td>Essential</td><td>short pulse before the first clock</td><td class="fill">Line Out ___</td></tr>
+    <tr><td><span class="dot" style="background:var(--reset)"></span><b>2 · Reset</b></td><td>568A RESET 1–4 + Q960 stage 9 (Stop) trigger</td><td>Essential</td><td>short pulse before the first clock</td><td class="fill">Line Out ___</td></tr>
     <tr><td><span class="dot" style="background:var(--gate)"></span>3 · Run</td><td>Optional: a start trigger (e.g. to fire an envelope or reset another sequencer when you press Play)</td><td>Optional</td><td>5 ms pulse at start (AC outputs)</td><td class="fill">Line Out ___</td></tr>
     <tr><td><span class="dot" style="background:var(--clock)"></span>4 · Bar</td><td>Optional: a pulse at each pattern start (other sequencers, envelope accents)</td><td>Optional</td><td>5 ms pulse</td><td class="fill">Line Out ___</td></tr>
     <tr><td><span class="dot" style="background:var(--gate)"></span>5–8 · Lane 1–4</td><td>Optional: triggers played from Cubase MIDI channels 1–4 (<a href="#use-lanes">§7.2</a>)</td><td>Optional</td><td>5 ms trigger per note (AC outputs)</td><td class="fill">Line Out ___</td></tr>
@@ -372,8 +372,8 @@ footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 3
     <li>The Q960's shift and trigger inputs need a <b>fast-rising signal of at least 3 V</b> (Q960 data sheet).
         Leave ModSync's <i>Output Level</i> at 100 %.</li>
     <li><b>A multimeter can't read these pulses</b>, so check by function. With Clock patched to the 568, press Play: the 568
-        must step on every 1/16. With Reset patched to the Q960's stage-8 trigger input, press Play: stage 8 must light just
-        before the first note. If either misses, see <a href="#trouble">§9</a>. An oscilloscope on the cable tip shows the real pulse height.</li>
+        must step on every 1/16. With Reset patched to the Q960's stage 9 trigger input, stop and press Play again: stage 9 must
+        light briefly, then stage 1 with the first note. If either misses, see <a href="#trouble">§9</a>. An oscilloscope on the cable tip shows the real pulse height.</li>
     <li>If Console offers a reference-level choice for these line outputs, choose <b>+4 dBu</b>. It gives the highest voltage.</li>
     <li>Leave <i>Pulse Width</i> at 2–5 ms. Longer pulses sag more through the AC coupling (<a href="#apollo-ac">§3.4</a>).</li>
   </ul>
@@ -486,8 +486,8 @@ footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 3
       <rect class="box" x="320" y="340" width="220" height="230" rx="12"/>
       <text class="t-title" x="336" y="366">Synthesizers.com Q960</text>
       <text class="t-small" x="350" y="404">SHIFT IN</text>           <circle class="jack" cx="336" cy="400" r="7"/>
-      <text class="t-small" x="350" y="464">STAGE 8 TRIG</text>       <circle class="jack" cx="336" cy="460" r="7"/>
-      <text class="t-tiny t-muted" x="350" y="478">(last stage used)</text>
+      <text class="t-small" x="350" y="464">STAGE 9 TRIG</text>       <circle class="jack" cx="336" cy="460" r="7"/>
+      <text class="t-tiny t-muted" x="350" y="478">(Stop stage · switch: normal)</text>
       <text class="t-small" x="446" y="404">ROW 1 CV</text> <circle class="jack" cx="524" cy="400" r="7"/>
       <text class="t-small" x="446" y="454">ROW 2 CV</text> <circle class="jack" cx="524" cy="450" r="7"/>
       <text class="t-small" x="446" y="504">ROW 3 CV</text> <circle class="jack" cx="524" cy="500" r="7"/>
@@ -519,7 +519,7 @@ footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 3
       <path class="cable c-clock" d="M193,110 H280 V100 H329"/>
       <circle class="f-clock" cx="215" cy="110" r="4.5"/>
       <path class="cable c-ret" d="M215,110 V330 H193"/>
-      <!-- reset to 568A and Q960 last stage -->
+      <!-- reset to 568A and Q960 stage 9 -->
       <path class="cable c-reset" d="M193,150 H329"/>
       <circle class="f-reset" cx="290" cy="150" r="4.5"/>
       <path class="cable c-reset" d="M290,150 V460 H329"/>
@@ -556,7 +556,7 @@ footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 3
   <div class="table-wrap"><table>
     <tr><th>#</th><th>From</th><th>To</th><th>Purpose</th></tr>
     <tr><td>1</td><td>Apollo out <b>Clock</b></td><td>mult → 568 <b>CLOCK IN</b> and → Apollo in <b>Loopback</b></td><td>Master clock; the loopback measures the Apollo's own round trip</td></tr>
-    <tr><td>2</td><td>Apollo out <b>Reset</b></td><td>mult → 568A <b>RESET 1, 2, 3, 4</b> and → Q960 <b>stage 8 trigger input</b></td><td>Start cleanly on step 1 / stage 1</td></tr>
+    <tr><td>2</td><td>Apollo out <b>Reset</b></td><td>mult → 568A <b>RESET 1, 2, 3, 4</b> and → Q960 <b>stage 9 trigger input</b></td><td>Start cleanly on step 1 / stage 1</td></tr>
     <tr><td>3</td><td>568 <b>Row A</b></td><td>Q960 <b>SHIFT IN</b></td><td>Steps the Q960 to its next note</td></tr>
     <tr><td>4</td><td>568 <b>Rows B, C, D</b></td><td>511AC <b>IN 1, 2, 3</b></td><td>Voice rhythms</td></tr>
     <tr><td>5</td><td>511AC <b>OUT 1, 2, 3</b></td><td>Voice 1, 2, 3 <b>ADSR gate</b></td><td>Gates delayed until the CV has settled</td></tr>
@@ -567,8 +567,13 @@ footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 3
   </table></div>
   <ul>
     <li><b>Q960:</b> stop its internal oscillator. Row A of the 568 does all the stepping.</li>
-    <li><b>Reset → the last stage:</b> the reset puts the Q960 on stage 8, so the very first shift (568 step 1) moves it to
-        <b>stage 1</b>, on the same step as the first voice gate. If you use fewer stages, patch Reset into the trigger input of the <i>last stage you use</i>.</li>
+    <li><b>Reset → stage 9:</b> stage 9 is the Q960's special <i>Stop</i> stage. Its row outputs are 0 V, and the next shift goes
+        to <b>stage 1</b>. The reset parks the Q960 there, so the very first shift (568 step 1) lands on stage 1, on the
+        same step as the first voice gate. This works however many stages you use.</li>
+  </ul>
+  <div class="warn"><b>Stage 9's mode switch must be on normal, not skip</b> A trigger into a stage set to <i>skip</i> resets the
+    Q960 to stage 1 instead. The first shift would then land on stage 2, and the first note would be missing again.</div>
+  <ul>
     <li><b>553:</b> no longer in the clock path. Keep it for other MIDI jobs.</li>
     <li><b>567:</b> keep using it to store and recall your 568 setups. ModSync doesn't need it.</li>
   </ul>
@@ -1037,7 +1042,7 @@ footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 3
     <tr><th>Symptom</th><th>Likely cause</th><th>Fix</th></tr>
     <tr><td>568 doesn't step</td><td>Output not routed or level too low; Console muting or processing the output</td><td>Check the output bus and its device port; Output Level 100 %; Pulse Width 2–5 ms; +4 dBu output level in Console. If the pulses are still too low, put a trigger/gate conditioner (comparator) between the Apollo and the 568.</td></tr>
     <tr><td>First note heard is step 2</td><td>Your 568 jumps onto step 1 at the reset</td><td>Start Behaviour → <i>Reset plays step 1</i>.</td></tr>
-    <tr><td>Notes are right but on the wrong steps after starting</td><td>Reset not reaching the 568A or the Q960</td><td>Check the reset mult. The Q960 reset must go to the <i>last</i> stage used.</td></tr>
+    <tr><td>Notes are right but on the wrong steps after starting</td><td>Reset not reaching the 568A or the Q960</td><td>Check the reset mult. The Q960 reset must go to the <b>stage 9</b> trigger input, with stage 9's mode switch on <i>normal</i> (not skip).</td></tr>
     <tr><td>Melody drifts against the rhythm</td><td>Row A triggers ≠ number of Q960 stages</td><td>Match the counts (§4.3) or turn on Reset Every Pattern.</td></tr>
     <tr><td>Notes start with a pitch slide</td><td>Gate opens before the Q960 settles</td><td>Calibrate. Turn the 511AC up by the amount shown, then recalibrate.</td></tr>
     <tr><td>Short blip when starting mid-song</td><td>Chase burst triggers the voices</td><td>Mid-pattern Start → <i>Wait for pattern start</i>, or start on a bar.</td></tr>
@@ -1048,6 +1053,7 @@ footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 3
     <tr><td>Timing off after a session change</td><td>Buffer size or sample rate changed</td><td>Recalibrate.</td></tr>
     <tr><td>Calibrate does nothing</td><td>Transport is running</td><td>Stop Cubase first. The report says so too.</td></tr>
     <tr><td>Lane notes only give short blips</td><td>Interface Outputs is AC-coupled, so lanes send triggers</td><td>Expected on your Apollo. Use percussive envelopes, or add a DC-coupled expander (§3.4).</td></tr>
+    <tr><td>Brief pitch drop in a ringing note at a pattern or loop start</td><td>With <i>Reset Every Pattern</i> or a cycle loop, the reset parks the Q960 on stage 9 (0 V) for the Reset Lead time while a release tail is still sounding</td><td>Lower Reset Lead to 1–2 ms. If it's still audible, patch Reset into the trigger input of the last stage you use instead. When Row A's trigger count matches the number of stages, that reset doesn't change the CV.</td></tr>
     <tr><td>Some chase steps missed</td><td>Burst pulses sag through the AC coupling, or the 568 can't follow them that fast</td><td>Raise Chase Interval to 3–4 ms, or use <i>Wait for pattern start</i>.</td></tr>
     <tr><td>Clicks or thumps in the monitors</td><td>A ModSync output reaches the main mix</td><td><b>Stop playback.</b> Route ModSync only to its own line-out buses (§3.2 warning).</td></tr>
   </table></div>
@@ -1085,7 +1091,7 @@ Extra 511AC delay              = max(0, Target CV Margin − worst margin)</div>
   </ul>
 </section>
 
-<footer>ModSync user manual · v1.1 · Built for a Moon Modular / Synthesizers.com rig with Cubase and an original silver UAD Apollo.</footer>
+<footer>ModSync user manual · v1.2 · Built for a Moon Modular / Synthesizers.com rig with Cubase and an original silver UAD Apollo.</footer>
 </div>
 </main>
 </div>

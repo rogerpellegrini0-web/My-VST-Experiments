@@ -30,7 +30,7 @@ namespace modsync
 enum Output : int
 {
     kClock = 0,   // one pulse per step                -> 568 clock in
-    kReset,       // reset before the first clock        -> 568A row resets + Q960 last-stage trigger
+    kReset,       // reset before the first clock        -> 568A row resets + Q960 stage 9 trigger
     kRun,         // high while the transport runs       -> optional (start/stop inputs, VCA mute)
     kBar,         // pulse on every pattern start        -> optional (re-sync, scope, other sequencers)
     kLane1,       // MIDI channel 1..4 -> gate/trigger lanes played straight from the DAW

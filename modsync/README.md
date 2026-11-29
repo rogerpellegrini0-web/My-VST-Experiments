@@ -27,7 +27,7 @@ It covers the three problems:
    OUT 1  Clock ──┬────────────────────────────► 568  CLOCK IN
                   └── (passive mult) ──────────► IN 1   (loopback reference)
    OUT 2  Reset ──┬────────────────────────────► 568A RESET 1..4 (mult to all four rows)
-                  └────────────────────────────► Q960 TRIGGER input of its LAST stage used (stage 8)
+                  └────────────────────────────► Q960 STAGE 9 (Stop) trigger input
    OUT 3  Run   ── optional (scope, a VCA "mute when stopped", other modules' run input)
    OUT 4  Bar   ── optional (pulse at each pattern start)
 
@@ -60,10 +60,12 @@ How it plays:
   5 ms and let calibration set the exact amount. The 511AC handles roughly 1 ms to
   20 s, so you need the low end of the knob. The calibration readout makes that easy
   to set.
-* **Reset to the *last* stage of the Q960.** This is the trick that keeps the Q960 in
-  step: the reset puts it on stage 8, so the very first shift (step 1 of the 568) moves
-  it to stage 1, on the same step as the first voice gate. If you use fewer stages,
-  patch Reset into the trigger input of the last stage you use.
+* **Reset to the Q960's stage 9.** Stage 9 is its special *Stop* stage: the row
+  outputs are 0 V, and the next shift goes to stage 1. The reset parks the Q960 there,
+  so the very first shift (step 1 of the 568) lands on stage 1, on the same step as
+  the first voice gate, however many stages you use. Stage 9's mode switch must be on
+  normal, not skip: a trigger into a skipped stage resets to stage 1, and the first
+  note would be lost again.
 * **553:** off clock duty. Its MIDI-clock path is what caused problem 1. Keep it for
   other jobs or as a spare.
 * **567:** keep using it to store and recall your 568 setups. ModSync doesn't need it.

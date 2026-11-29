@@ -65,6 +65,7 @@ struct Rig
     std::array<long long, 4> rowGateEnd {};
     std::deque<std::pair<long long, int>> pendingSteps;    // (time, index) after 568 response
     std::deque<long long> pendingShifts;
+    static constexpr int kStop = 8;   // Q960 stage 9
     int stage = 0;
     double cv = 0.1;
     std::array<std::deque<std::pair<long long, bool>>, 3> gateQueue;
@@ -110,8 +111,9 @@ struct Rig
             }
             else
                 index = -1;
-            // Reset is multed to the Q960's last-stage trigger input.
-            stage = q960Stages - 1;
+            // Reset is multed to the Q960's stage 9 (Stop) trigger input: rows at 0 V,
+            // and the next shift goes to stage 1.
+            stage = kStop;
         }
         resetHigh = r;
         if (c && ! lastClock && ! resetHigh)
@@ -142,10 +144,11 @@ struct Rig
         while (! pendingShifts.empty() && pendingShifts.front() <= hw)
         {
             pendingShifts.pop_front();
-            stage = (stage + 1) % q960Stages;
+            stage = stage == kStop ? 0 : (stage + 1) % q960Stages;
         }
         const double a = 1.0 - std::exp (-1.0 / (q960SlewMs * sr / 1000.0));
-        cv += a * (stageCv[(size_t) stage] - cv);
+        const double target = stage == kStop ? 0.0 : stageCv[(size_t) stage];
+        cv += a * (target - cv);
 
         // 511AC + voices -------------------------------------------------------------
         float voice = 0.0f;
