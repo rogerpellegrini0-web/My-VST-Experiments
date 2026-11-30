@@ -59,6 +59,8 @@ struct CalibrationResult
     Stat errorAtGate;                    // cents still to go when the gate opens
     double coarseCents = 20.0, fineCents = 5.0;
     bool   pitchSignal = false;          // an oscillator was found on the pitch input
+    double pitchLowHz = 0.0, pitchHighHz = 0.0;   // range of the oscillator seen (5th-95th percentile)
+    int    pitchStepsMeasured = 0;       // how many test steps gave a usable pitch step
 
     // Every Q960 step seen, as cents from its new pitch, approaching from below (the old
     // pitch is at -|step|). Point j is j * curveStepMs after the test pulse left.

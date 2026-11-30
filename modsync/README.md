@@ -38,7 +38,7 @@ It covers the three problems:
  568 row D ──► 511AC in 3 ──► 511AC out 3 ─────► Voice 3 ADSR gate
 
  Q960 row 1 CV ────► Voice 1 VCO 1V/oct
- Voice 1 VCO audio out ──► IN 3 (calibration: pitch, VCO tuned ~1-2 kHz, no filter/VCA)
+ Voice 1 VCO audio out ──► IN 3 (calibration: pitch, lowest note >= 800 Hz, no filter/VCA)
  Q960 row 2 CV ────► Voice 2 VCO 1V/oct
  Q960 row 3 CV ────► Voice 3 VCO 1V/oct
 
@@ -129,8 +129,8 @@ stopped: the new value takes effect at the next stop.
      gate opens, and the margin to the 20-cent and 5-cent points. If it says *"The gate
      opens before the note is in tune"*, turn the 511AC up by the amount shown and
      **calibrate again**. More gate delay also means more Advance. For this, patch the
-     audio of a VCO following Q960 row 1 (tuned to about 1–2 kHz, straight to the
-     interface, no filter or VCA) into IN 3.
+     audio of a VCO following Q960 row 1 (lowest note 800 Hz or more, straight to
+     the interface, no filter or VCA) into IN 3.
 4. Press Play once. The start reset puts the 568 and the Q960 back on step 1.
 
 *Host Round Trip* (optional): enter the input + output latency shown under

@@ -395,6 +395,16 @@ void Calibrator::analyse()
     r.coarseCents  = cfg.coarseCents;
     r.fineCents    = cfg.fineCents;
     r.pitchSignal  = track.size() > 100;
+    r.pitchStepsMeasured = (int) pFine.size();
+    if (! track.empty())
+    {
+        std::vector<double> cents;
+        for (const auto& p : track) cents.push_back (p.cents);
+        std::sort (cents.begin(), cents.end());
+        auto hz = [] (double c) { return std::pow (2.0, c / 1200.0); };
+        r.pitchLowHz  = hz (cents[(size_t) std::lround (0.05 * (double) (cents.size() - 1))]);
+        r.pitchHighHz = hz (cents[(size_t) std::lround (0.95 * (double) (cents.size() - 1))]);
+    }
 
     const bool hasRef   = r.ref.count >= 3;
     const bool hasVoice = r.voice.count >= 3;

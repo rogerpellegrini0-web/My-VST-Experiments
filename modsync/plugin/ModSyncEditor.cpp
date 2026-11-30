@@ -321,7 +321,7 @@ void ModSyncEditor::refreshCalibration()
                  "Return A left : mult of the Clock output (loopback)\n"
                  "Return A right: voice audio\n"
                  "Return B left : VCO audio (follows Q960 row 1,\n"
-                 "                tuned ~1-2 kHz, not through a VCA)\n"
+                 "                lowest note >= 800 Hz, no VCA)\n"
                  "Return B right: 511AC gate out\n\n"
                  "Each pulse steps the 568, so press Play once afterwards:\n"
                  "the start reset puts everything back on step 1.";
@@ -369,6 +369,19 @@ void ModSyncEditor::refreshCalibration()
                       << "  pitch within " << juce::String (juce::roundToInt (r.fineCents)) << " cents         " << ms (r.pitchFine.median - r.ref.median) << "\n";
                 t << "\n";
             }
+            if (r.pitchSignal)
+            {
+                t << "VCO seen: " << juce::roundToInt (r.pitchLowHz) << " - " << juce::roundToInt (r.pitchHighHz)
+                  << " Hz, " << r.pitchStepsMeasured << " of " << r.pulsesSent << " steps measured\n";
+                if (r.pitchLowHz < 450.0)
+                    t << "=> The VCO is too low for good timing: raise its coarse\n"
+                         "   tune until the lowest note is 800 Hz or more.\n";
+                else if (r.pitchStepsMeasured < r.pulsesSent / 2)
+                    t << "=> Many steps not measured: use a plain waveform (sine,\n"
+                         "   triangle, saw) straight to the input, and give Q960\n"
+                         "   row 1 different pitches on its stages.\n";
+                t << "\n";
+            }
             if (r.marginValid)
             {
                 t << "At the gate: " << juce::roundToInt (r.errorAtGate.max) << " cents off (worst), "
@@ -394,12 +407,17 @@ void ModSyncEditor::refreshCalibration()
             else if (! r.pitchSignal)
             {
                 t << "Pitch not measured: patch a VCO (following Q960 row 1,\n"
-                     "tuned ~1-2 kHz, not through a VCA) into Return B left.\n";
+                     "lowest note >= 800 Hz, no VCA) into Return B left.\n";
+            }
+            else if (r.pitchStepsMeasured < 2)
+            {
+                t << "Pitch margin not measured: too few usable pitch steps\n"
+                     "(see the VCO line above).\n";
             }
             else
             {
-                t << "Pitch margin not measured: the Q960 row needs different\n"
-                     "pitches on its stages, and the 511AC gate on Return B right.\n";
+                t << "Pitch margin not measured: patch the 511AC gate (mult of\n"
+                     "OUT 1) to Return B right.\n";
             }
             break;
     }

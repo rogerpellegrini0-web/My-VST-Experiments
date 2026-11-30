@@ -180,7 +180,7 @@ footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 3
 
 <nav class="toc" aria-label="Contents">
   <div class="brand">MODSYNC</div>
-  <div class="sub">User manual · v2.0</div>
+  <div class="sub">User manual · v2.1</div>
   <ol>
     <li><a href="#overview">1 · Overview</a></li>
     <li><a href="#need">2 · What you need</a></li>
@@ -560,7 +560,7 @@ footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 3
       <path class="cable c-ret" d="M829,425 H814 V614 H253 V410 H193"/>
       <path class="cable c-audio" d="M829,555 H804 V628 H238 V370 H193"/>
       <text class="t-tiny t-muted" x="430" y="596">gate return (mult of 511AC OUT 1)</text>
-      <text class="t-tiny t-muted" x="430" y="610">pitch return (V1 VCO audio, tuned ~1–2 kHz)</text>
+      <text class="t-tiny t-muted" x="430" y="610">pitch return (V1 VCO audio, lowest note ≥ 800 Hz)</text>
       <text class="t-tiny t-muted" x="430" y="642">voice audio</text>
     </svg>
     </div>
@@ -578,7 +578,7 @@ footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 3
     <tr><td>6</td><td>Q960 <b>Row 1, 2, 3 CV</b></td><td>Voice 1, 2, 3 <b>VCO 1V/oct</b></td><td>Pitches (three per stage)</td></tr>
     <tr><td>7</td><td>Voice mixer out</td><td>Apollo in <b>Voice</b></td><td>Recording + calibration</td></tr>
     <tr><td>8</td><td>mult of 511AC <b>OUT 1</b></td><td>Apollo in <b>Gate</b></td><td>Calibration: when the gate opens</td></tr>
-    <tr><td>9</td><td>audio out of a <b>VCO driven by Q960 Row 1</b> (voice 1's VCO, or a spare VCO on a mult of Row 1), tuned to about 1–2 kHz,
+    <tr><td>9</td><td>audio out of a <b>VCO driven by Q960 Row 1</b> (voice 1's VCO, or a spare VCO on a mult of Row 1), lowest note at 800 Hz or more,
         not through a filter or VCA</td><td>Apollo in <b>VCO pitch</b></td><td>Calibration: when each note reaches its pitch, in cents</td></tr>
   </table></div>
   <ul>
@@ -909,8 +909,9 @@ footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 3
     <li><b>Prepare the modular.</b> Set the 511AC to about 5 ms. Set the voice envelopes so each note ends within about 100 ms
         (short decay/release). Make sure at least a few steps in Rows A and B are switched on.</li>
     <li><b>Patch the pitch return.</b> Take the audio output of a VCO that follows <b>Q960 Row 1</b> (voice 1's VCO, or a spare VCO on a
-        mult of Row 1) straight to the Apollo input for <i>Return B left</i>, not through a filter or VCA. Tune it up to about
-        <b>1–2 kHz</b> with its coarse tune: the higher, the finer the timing (one cycle is the resolution). Any plain waveform works:
+        mult of Row 1) straight to the Apollo input for <i>Return B left</i>, not through a filter or VCA. Tune it up with its coarse tune
+        so that the <b>lowest note the row plays is 800 Hz or more</b> (notes up to about 8 kHz are fine). The higher, the finer the
+        timing: one cycle is the resolution, and below about 500 Hz there are too few cycles around each step to measure it. Any plain waveform works:
         sine, triangle or saw. Give Row 1's stages clearly different pitches. If you used voice 1's VCO, tune it back afterwards.</li>
     <li><b>Check the calibration settings</b> in the plugin:
       <ul>
@@ -942,6 +943,8 @@ footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 3
     <tr><td><b>=&gt; Advance</b></td><td>The value <kbd>Apply Advance</kbd> writes into the plugin.</td><td>—</td></tr>
     <tr><td><b>After the clock</b></td><td>The same events with the loopback taken off, i.e. measured from when the clock reaches the modular:
         the <b>gate delay</b> (568 + 511AC, use this as the 511AC's real scale) and when the <b>pitch is within 20 cents and within 5 cents</b> of the new note.</td><td>—</td></tr>
+    <tr><td><b>VCO seen</b></td><td>The range of pitches found on Return B left, and how many of the 24 steps gave a usable pitch step.
+        It warns when the VCO is too low.</td><td>lowest ≥ 800 Hz; most steps measured</td></tr>
     <tr><td><b>At the gate</b></td><td>How many cents the note is still off its new pitch when the gate opens: worst and typical over all steps.</td><td>5 cents or less</td></tr>
     <tr><td><b>Gate margin</b></td><td>gate opens − the moment the pitch is within 20 cents and within 5 cents (worst case). 5 cents is below what anyone hears;
         20 cents is a faint slide. The advice gives the extra 511AC delay for each; the right setting is where you stop hearing a slide.</td><td>≥ Target Pitch Margin</td></tr>
@@ -1287,9 +1290,10 @@ footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 3
     <tr><td>Calibration: loopback "no response"</td><td>Loopback cable from mult 1 missing; Ret A not monitored or not sent; side-chain not active</td><td>Check §5 step 5: Monitor on, pre-fader send, side-chain on.</td></tr>
     <tr><td>Calibration: voice "no response" or small <i>n</i></td><td>Few steps on in Row B–D; long release; voice level low</td><td>Turn on more steps; shorten the release; raise the voice input gain.</td></tr>
     <tr><td>Voice spread over 1 ms</td><td>The 568 catches the clock unevenly</td><td>Raise Pulse Width; check the level; use the shortest cable route.</td></tr>
-    <tr><td>"Pitch not measured"</td><td>No oscillator found on Return B left</td><td>Patch a VCO's audio (following Q960 Row 1) straight to that input, not through a filter or VCA, tuned to about 1–2 kHz, at a healthy level.</td></tr>
+    <tr><td>"Pitch not measured"</td><td>No oscillator found on Return B left</td><td>Patch a VCO's audio (following Q960 Row 1) straight to that input, not through a filter or VCA, with its lowest note at 800 Hz or more, at a healthy level.</td></tr>
+    <tr><td>Only a few steps measured, or both settle times identical</td><td>The VCO is tuned too low (the report's "VCO seen" line shows it)</td><td>Raise the VCO's coarse tune until the lowest note is 800 Hz or more, then calibrate again.</td></tr>
     <tr><td>"Pitch margin not measured"</td><td>No gate on Return B right, or Q960 Row 1 has the same pitch on every stage</td><td>Patch the 511AC OUT 1 mult to Return B right; give Row 1's stages different pitches.</td></tr>
-    <tr><td>Graph lines scattered or jumpy</td><td>Pitch return unsteady: through a VCA or filter, clipping, or tuned too low</td><td>Patch the VCO output directly, lower its level, tune it to 1–2 kHz.</td></tr>
+    <tr><td>Graph lines scattered or jumpy</td><td>Pitch return unsteady: through a VCA or filter, clipping, or tuned too low</td><td>Patch the VCO output directly, lower its level, tune it so the lowest note is 800 Hz or more.</td></tr>
     <tr><td>Timing off after a session change</td><td>Buffer size or sample rate changed</td><td>Recalibrate.</td></tr>
     <tr><td>Measure MIDI: "Enter the Host Round Trip…"</td><td>ModSync doesn't know the Apollo's round trip yet</td><td>Enter Host Round Trip, or run a calibration with the loopback patched.</td></tr>
     <tr><td>Measure MIDI: stopped before 4 notes</td><td>No gate edges seen: wrong MIDI Gate Input, return not monitored or sent, wrong MIDI channel, or notes not on the beats</td><td>Check the patch and §6.4 steps 1–3.</td></tr>
@@ -1337,7 +1341,7 @@ Extra 511AC delay              = max(0, Target Pitch Margin − worst margin)</d
   </ul>
 </section>
 
-<footer>ModSync user manual · v2.0 · Built for a Moon Modular / Synthesizers.com rig with Cubase and an original silver UAD Apollo.</footer>
+<footer>ModSync user manual · v2.1 · Built for a Moon Modular / Synthesizers.com rig with Cubase and an original silver UAD Apollo.</footer>
 </div>
 </main>
 </div>

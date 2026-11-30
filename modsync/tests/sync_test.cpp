@@ -302,6 +302,8 @@ static void testPitchSettle()
                      cs.hp1, cs.hp2, cs.noise, cs.saw ? "saw" : "sine", cs.baseHz, coarse, truth.coarse, fine, truth.fine,
                      r.gate.median - r.ref.median, r.errorAtGate.median, r.pitchFine.count);
         CHECK (r.pitchSignal, "no oscillator found");
+        CHECK (r.pitchStepsMeasured == r.pitchFine.count, "steps measured");
+        CHECK (r.pitchLowHz > 0.5 * cs.baseHz && r.pitchHighHz < 2.5 * cs.baseHz, "VCO range %.0f-%.0f Hz", r.pitchLowHz, r.pitchHighHz);
         CHECK (r.pitchFine.count >= 20, "steps measured %d", r.pitchFine.count);
         // one cycle of the oscillator is 0.4 - 1.1 ms here: that is the resolution
         CHECK (std::abs (coarse - truth.coarse) < 0.8, "coarse %.2f vs %.2f", coarse, truth.coarse);
