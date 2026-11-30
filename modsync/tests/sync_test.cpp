@@ -257,111 +257,99 @@ static void testDriverErrorIsFound()
     }
 }
 
-static void testMargin()
+// Expected pitch settling of the simulated Q960 + VCO, worked out from the rig itself:
+// the CV starts to move (568 response + Q960 shift delay) after the clock arrives, then
+// slews exponentially (time constant q960SlewMs); the VCO follows it exactly, so the
+// distance from the new pitch is |step| * exp(-t / tau) cents.
+struct PitchTruth { double coarse, fine; };
+static PitchTruth expectedPitchSettle (const sim::Rig& rig, double coarseCents, double fineCents)
 {
-    section ("Q960 margin: CV must settle before the delayed gate opens");
-    for (double delay : { 1.0, 8.0 })
+    const double startMs = rig.respond568 * 1000.0 / rig.sr + rig.q960ShiftDelayMs;
+    std::vector<double> c, f;
+    for (int k = 0; k < 24; ++k)   // calibration steps stage k -> k + 1 (row A fires on every step)
     {
-        Harness h;
-        h.rig.gateDelayMs = delay;
-        h.init();
-        CalibrationConfig c;
-        CHECK (h.calibrate (c), "calibration did not complete");
-        const auto& r = h.cal.result();
-        std::printf ("  511AC %.1f ms: CV starts %.2f, settles %.2f ms, gate %.2f ms, margin min %.2f ms, add %.2f ms\n",
-                     delay, r.cvStart.median, r.cvSettle.median, r.gate.median, r.margin.min, r.suggestedExtraGateDelayMs);
-        CHECK (r.marginValid, "no margin measured");
-        if (delay < 2.0)
-        {
-            CHECK (r.margin.min < 0.0, "expected the gate to open while the CV still moves");
-            // exponential slew (tau 1.5 ms): 5 % is reached ln(50/20) * tau = 1.37 ms before 2 %
-            const double d = r.cvSettle.median - r.cvSettle5.median;
-            CHECK (d > 1.0 && d < 1.8, "5 %% vs 2 %% settle difference %.2f ms", d);
-            CHECK (r.suggestedExtraGateDelay5Ms < r.suggestedExtraGateDelayMs, "5 %% advice should be smaller");
-
-            // The curves for the graph: one per transition, 0 before and 1 after, and they
-            // enter the 2 % band at the reported settle time.
-            CHECK ((int) r.cvCurves.size() == r.cvSettle.count, "curves %zu vs %d", r.cvCurves.size(), r.cvSettle.count);
-            if (! r.cvCurves.empty())
-            {
-                const auto& cv = r.cvCurves[r.cvCurves.size() / 2];
-                const size_t settleIdx = (size_t) (r.cvSettle.median / r.curveStepMs);
-                const size_t startIdx  = (size_t) (r.cvStart.median / r.curveStepMs);
-                CHECK (startIdx > 2 && std::abs (cv[startIdx - 2]) < 0.05f, "curve before the step %.3f", startIdx > 2 ? cv[startIdx - 2] : -1.0f);
-                CHECK (settleIdx + 4 < cv.size() && std::abs (cv[settleIdx + 4] - 1.0f) < 0.02f, "curve after settling %.3f",
-                       settleIdx + 4 < cv.size() ? cv[settleIdx + 4] : -1.0f);
-                const size_t midIdx = (startIdx + settleIdx) / 2;
-                CHECK (cv[midIdx] > 0.3f && cv[midIdx] < 1.0f, "curve mid-transition %.3f", cv[midIdx]);
-            }
-            // following the advice must give at least the target margin
-            const double fixed = r.margin.min + r.suggestedExtraGateDelayMs;
-            CHECK (std::abs (fixed - c.targetMarginMs) < 0.05, "after fix %.3f", fixed);
-            CHECK (r.suggestedExtraGateDelayMs > 4.0 && r.suggestedExtraGateDelayMs < 8.0, "extra %.2f", r.suggestedExtraGateDelayMs);
-        }
-        else
-        {
-            CHECK (r.margin.min > c.targetMarginMs, "margin %.2f", r.margin.min);
-            CHECK (r.suggestedExtraGateDelayMs == 0.0, "extra %.2f", r.suggestedExtraGateDelayMs);
-        }
+        const double d = rig.stageCv[(size_t) ((k + 1) % 8)] - rig.stageCv[(size_t) (k % 8)];
+        const double cents = std::abs (d) * rig.vcoOctavesPerUnit * 1200.0;
+        c.push_back (startMs + rig.q960SlewMs * std::log (cents / coarseCents));
+        f.push_back (startMs + rig.q960SlewMs * std::log (cents / fineCents));
     }
+    return { makeStat (c).median, makeStat (f).median };
 }
 
-static void testMarginThroughAcCoupledInputs()
+static void testPitchSettle()
 {
-    section ("Q960 margin through AC-coupled inputs (e.g. Apollo line inputs)");
-    double dcSettle = 0.0, dcMargin = 0.0;
-    {
-        Harness h;
-        h.init();
-        CalibrationConfig c;
-        CHECK (h.calibrate (c), "calibration did not complete");
-        dcSettle = h.cal.result().cvSettle.median;
-        dcMargin = h.cal.result().margin.min;
-    }
-    for (double hz : { 0.0, 1.0, 3.0, 8.0 })   // 0 = DC input with the AC setting on
-    {
-        Harness h;
-        h.rig.inputHighpassHz = hz;
-        h.init();
-        CalibrationConfig c;
-        c.cvInputAcCoupled = true;
-        CHECK (h.calibrate (c), "calibration did not complete");
-        const auto& r = h.cal.result();
-        std::printf ("  high-pass %.0f Hz: settle %.2f ms (DC %.2f), margin min %.2f ms (DC %.2f), n=%d, voice %.3f ms\n",
-                     hz, r.cvSettle.median, dcSettle, r.margin.min, dcMargin, r.margin.count, r.voice.median);
-        CHECK (r.marginValid && r.margin.count >= 6, "margin count %d", r.margin.count);
-        CHECK (std::abs (r.cvSettle.median - dcSettle) < 0.3, "settle %.2f vs %.2f", r.cvSettle.median, dcSettle);
-        CHECK (std::abs (r.margin.min - dcMargin) < 0.4, "margin %.2f vs %.2f", r.margin.min, dcMargin);
-        CHECK (r.advanceValid, "advance lost with AC-coupled inputs");
-    }
-}
-
-static void testMarginThroughTwoStageHighpass()
-{
-    // Many interfaces have a coupling capacitor *and* a DC filter in the converter. With
-    // one-stage correction this made a Q960 step look like it took 50-70 ms to settle
-    // (seen on a real silver Apollo). The calibrator now identifies and undoes both stages.
-    section ("Q960 margin through a two-stage input high-pass (coupling cap + converter DC filter)");
-    struct Case { double a, b, scale, noise; };
-    for (Case cs : { Case { 3.0, 0.5, 1.0, 0.0 }, Case { 2.0, 1.0, 1.0, 0.0 }, Case { 5.0, 2.0, 1.0, 0.0 },
-                     Case { 3.0, 1.0, 0.1, 1e-5 }, Case { 1.0, 1.0, 0.1, 3e-5 } })
+    section ("Q960 pitch settling (VCO audio on Return B left), DC- and AC-coupled inputs");
+    struct Case { double hp1, hp2, noise; bool saw; double baseHz; };
+    for (Case cs : { Case { 0.0, 0.0, 0.0, false, 1600.0 }, Case { 3.0, 0.5, 0.0, false, 1600.0 }, Case { 6.4, 6.3, 1e-3, false, 1600.0 },
+                     Case { 2.0, 1.0, 1e-3, true, 1600.0 }, Case { 3.0, 0.0, 0.0, false, 800.0 } })
     {
         Harness h;
         h.rig.gateDelayMs = 3.0;
-        h.rig.inputHighpassHz = cs.a;
-        h.rig.inputHighpass2Hz = cs.b;
-        h.rig.cvReturnScale = cs.scale;
+        h.rig.inputHighpassHz = cs.hp1;
+        h.rig.inputHighpass2Hz = cs.hp2;
         h.rig.inputNoise = cs.noise;
+        h.rig.vcoSaw = cs.saw;
+        h.rig.vcoBaseHz = cs.baseHz;
         h.init();
         CalibrationConfig c;
-        c.cvInputAcCoupled = true;
         CHECK (h.calibrate (c), "calibration did not complete");
         const auto& r = h.cal.result();
-        std::printf ("  %.1f + %.1f Hz (CV x%.1f, noise %.0e): identified %.2f + %.2f Hz, settle %.2f ms, margin %.2f ms (true -3.16), n=%d\n",
-                     cs.a, cs.b, cs.scale, cs.noise, r.inputHighpassHz1, r.inputHighpassHz2, r.cvSettle.median, r.margin.min, r.margin.count);
-        CHECK (r.marginValid && r.margin.count >= 8, "margin count %d", r.margin.count);
-        CHECK (std::abs (r.cvSettle.median - 23.56) < 0.8, "settle %.2f", r.cvSettle.median);
-        CHECK (std::abs (r.margin.min + 3.16) < 0.8, "margin %.2f", r.margin.min);
+        const auto truth = expectedPitchSettle (h.rig, c.coarseCents, c.fineCents);
+        const double coarse = r.pitchCoarse.median - r.ref.median, fine = r.pitchFine.median - r.ref.median;
+        // with exact arithmetic the gate opens 0.42 + 3 ms after the clock
+        std::printf ("  hp %.1f+%.1f Hz, noise %.0e, %s %.0f Hz: within 20c %.2f ms (expect %.2f), within 5c %.2f ms (expect %.2f), "
+                     "gate %.2f ms, error at gate %.0f c, n=%d\n",
+                     cs.hp1, cs.hp2, cs.noise, cs.saw ? "saw" : "sine", cs.baseHz, coarse, truth.coarse, fine, truth.fine,
+                     r.gate.median - r.ref.median, r.errorAtGate.median, r.pitchFine.count);
+        CHECK (r.pitchSignal, "no oscillator found");
+        CHECK (r.pitchFine.count >= 20, "steps measured %d", r.pitchFine.count);
+        // one cycle of the oscillator is 0.4 - 1.1 ms here: that is the resolution
+        CHECK (std::abs (coarse - truth.coarse) < 0.8, "coarse %.2f vs %.2f", coarse, truth.coarse);
+        CHECK (std::abs (fine - truth.fine) < 0.8, "fine %.2f vs %.2f", fine, truth.fine);
+        CHECK (r.marginValid && r.marginFine.min < 0.0, "a 3 ms gate delay is too short here (margin %.2f)", r.marginFine.min);
+        CHECK (r.errorAtGate.median > 30.0, "pitch error at the gate %.1f cents", r.errorAtGate.median);
+        CHECK ((int) r.pitchCurves.size() == r.pitchFine.count, "curves %zu", r.pitchCurves.size());
+        if (! r.pitchCurves.empty())
+        {
+            // the curve ends at the new pitch (0 cents) and starts at least 400 cents below it
+            const auto& cv = r.pitchCurves.front();
+            const size_t settleIdx = (size_t) (r.pitchFine.median / r.curveStepMs);
+            const size_t startIdx  = (size_t) (r.pitchStart.median / r.curveStepMs);
+            CHECK (startIdx > 4 && cv[startIdx - 4] < -400.0f, "curve before the step %.1f", startIdx > 4 ? cv[startIdx - 4] : 0.0f);
+            CHECK (settleIdx + 8 < cv.size() && std::abs (cv[settleIdx + 8]) < 5.0f, "curve after settling %.2f",
+                   settleIdx + 8 < cv.size() ? cv[settleIdx + 8] : 99.0f);
+        }
+    }
+}
+
+static void testPitchMarginAdvice()
+{
+    section ("pitch margin: a short gate delay is flagged, a long one is fine");
+    for (double delay : { 1.0, 12.0 })
+    {
+        Harness h;
+        h.rig.gateDelayMs = delay;
+        h.rig.inputHighpassHz = 3.0;
+        h.init();
+        CalibrationConfig c;
+        CHECK (h.calibrate (c), "calibration did not complete");
+        const auto& r = h.cal.result();
+        std::printf ("  511AC %.0f ms: margin to 20c %.2f ms, to 5c %.2f ms, error at gate %.1f c, add %.2f..%.2f ms\n",
+                     delay, r.marginCoarse.min, r.marginFine.min, r.errorAtGate.max,
+                     r.suggestedExtraGateDelayCoarseMs, r.suggestedExtraGateDelayFineMs);
+        CHECK (r.marginValid, "no margin");
+        if (delay < 2.0)
+        {
+            CHECK (r.marginFine.min < 0.0 && r.errorAtGate.max > 100.0, "1 ms should be far too early");
+            CHECK (r.suggestedExtraGateDelayCoarseMs < r.suggestedExtraGateDelayFineMs, "coarse advice should be smaller");
+            const double fixed = r.marginFine.min + r.suggestedExtraGateDelayFineMs;
+            CHECK (std::abs (fixed - c.targetMarginMs) < 0.05, "after the fix %.2f", fixed);
+        }
+        else
+        {
+            CHECK (r.marginFine.min > c.targetMarginMs && r.errorAtGate.max < 5.0, "12 ms should be fine (error %.1f c)", r.errorAtGate.max);
+            CHECK (r.suggestedExtraGateDelayFineMs == 0.0, "no advice expected");
+        }
     }
 }
 
@@ -676,9 +664,8 @@ int main()
     testOnsetDetector();
     testCalibrateAndStartOnGrid();
     testDriverErrorIsFound();
-    testMargin();
-    testMarginThroughAcCoupledInputs();
-    testMarginThroughTwoStageHighpass();
+    testPitchSettle();
+    testPitchMarginAdvice();
     testMidSongStart (ChaseMode::Burst);
     testMidSongStart (ChaseMode::WaitForPattern);
     testCycleLoop();

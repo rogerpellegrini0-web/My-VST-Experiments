@@ -2,9 +2,9 @@
 
 #include "ModSyncProcessor.h"
 
-// Plot of the Q960 CV transitions from the last calibration: every step normalised
-// (0 = old pitch, 1 = new pitch) against time after the clock reaches the modular, with
-// the 5 % / 2 % bands and where the CV settles and the gate opens.
+// Plot of the Q960 steps from the last calibration: the pitch of the VCO on Return B left,
+// in cents from each step's new pitch, against time after the clock reaches the modular,
+// with the tolerance bands and where the pitch settles and the gate opens.
 class CvSettleGraph final : public juce::Component
 {
 public:
@@ -14,7 +14,8 @@ public:
 private:
     std::vector<std::vector<float>> curves;
     double stepMs = 0.25, refMs = 0.0;
-    double startMs = 0.0, settle5Ms = 0.0, settle2Ms = 0.0, gateMs = 0.0;
+    double startMs = 0.0, coarseMs = 0.0, fineMs = 0.0, gateMs = 0.0;
+    double coarseCents = 20.0, fineCents = 5.0, errorAtGate = -1.0;
     bool   hasGate = false, valid = false;
 };
 

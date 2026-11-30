@@ -48,7 +48,11 @@ struct Rig
     double attackMs = 1.0;            // voice envelope attack
     double inputHighpassHz = 0.0;     // > 0: the interface inputs are AC-coupled
     double inputHighpass2Hz = 0.0;    // > 0: a second high-pass stage (e.g. the ADC's DC filter)
-    double cvReturnScale = 1.0;       // how big the CV looks at the input (full scale = 1)
+    // Pitch return: an oscillator that follows Q960 row 1, tuned high, straight to the input.
+    double vcoBaseHz = 1600.0;        // pitch at cv = 0.25
+    double vcoOctavesPerUnit = 4.0;   // cv units -> octaves (1200 cents * 4 per unit)
+    bool   vcoSaw = false;            // sine (default) or rising sawtooth
+    double vcoLevel = 0.5;
     double inputNoise = 0.0;          // RMS noise added at the inputs
     double outputHighpassHz = 0.0;    // > 0: the interface outputs are AC-coupled
     float  triggerThreshold = 0.3f;   // 568 / Q960 input threshold (full scale = 1)
@@ -74,7 +78,7 @@ struct Rig
     std::array<std::deque<std::pair<long long, bool>>, 3> gateQueue;
     std::array<bool, 3> lastRowGate {}, voiceGate {};
     std::array<double, 3> env {};
-    double phase = 0.0;
+    double phase = 0.0, vcoPhase = 0.0;
     DelayLine outD[4], inD[4];
     std::array<double, 4> hpX {}, hpY {}, ohX {}, ohY {}, h2X {}, h2Y {};
     unsigned noiseSeed = 12345;
@@ -190,7 +194,11 @@ struct Rig
         phase -= std::floor (phase);
         voice *= (float) (0.3 * std::sin (2.0 * 3.14159265358979 * phase));
 
-        const float back[4] = { clockIn, voice, (float) (cv * cvReturnScale), voiceGate[0] ? 1.0f : 0.0f };
+        const double vf = vcoBaseHz * std::pow (2.0, (cv - 0.25) * vcoOctavesPerUnit);
+        vcoPhase += vf / sr;
+        vcoPhase -= std::floor (vcoPhase);
+        const double vco = vcoLevel * (vcoSaw ? 2.0 * vcoPhase - 1.0 : std::sin (2.0 * 3.14159265358979 * vcoPhase));
+        const float back[4] = { clockIn, voice, (float) vco, voiceGate[0] ? 1.0f : 0.0f };
         for (int i = 0; i < 4; ++i)
         {
             double v = back[i];

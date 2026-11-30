@@ -179,306 +179,161 @@ bool Calibrator::findEdge (const float* x, int64_t length, int64_t at, int pre, 
     return false;
 }
 
-namespace
-{
-    struct Line { double a = 0.0, b = 0.0; double at (int64_t i) const { return a + b * (double) i; } };
-
-    // Least-squares straight line through x[from..to).
-    Line fitLine (const float* x, int64_t from, int64_t to)
-    {
-        Line l;
-        const double n = (double) (to - from);
-        if (n < 2) { l.a = n > 0 ? x[from] : 0.0; return l; }
-        double st = 0, sx = 0, stt = 0, stx = 0;
-        for (int64_t i = from; i < to; ++i)
-        {
-            const double t = (double) i;
-            st += t; sx += x[i]; stt += t * t; stx += t * x[i];
-        }
-        const double d = n * stt - st * st;
-        l.b = d != 0.0 ? (n * stx - st * sx) / d : 0.0;
-        l.a = (sx - l.b * st) / n;
-        return l;
-    }
-}
-
-bool Calibrator::findSettle (const float* x, int64_t length, int64_t at, int pre, int window, double sampleRate,
-                             double& changeStart, double& settled, double* settled5,
-                             std::vector<float>* curve, int curveStepSamples)
-{
-    // The Q960 moves within a few ms; anything the input path adds (AC coupling, a DC
-    // filter, leftovers of an imperfect high-pass correction) drifts over tens to hundreds
-    // of ms. So: find the fast transition, then judge "settled" against straight lines
-    // fitted just before it and 20-40 ms after it. Slow drift then can't look like a
-    // CV that is still moving.
-    const double ms = sampleRate / 1000.0;
-    const int64_t p0 = std::max<int64_t> (0, at - pre);
-    const int64_t end = std::min<int64_t> (length, at + window);
-    const int64_t half = std::max<int64_t> (2, (int64_t) std::llround (1.0 * ms));
-    const int64_t preLen = (int64_t) std::llround (20.0 * ms), gap = (int64_t) std::llround (5.0 * ms);
-    const int64_t tailA = (int64_t) std::llround (20.0 * ms), tailB = (int64_t) std::llround (40.0 * ms);
-
-    // 1. the transition: where the signal changes fastest
-    int64_t tc = -1;
-    double best = 0.0;
-    for (int64_t i = std::max (at, p0 + gap + half); i + tailB < end && i + half < end; ++i)
-    {
-        const double d = std::abs ((double) x[i + half] - (double) x[i - half]);
-        if (d > best) { best = d; tc = i; }
-    }
-    if (tc < 0)
-        return false;
-
-    // 2. trends before and after it
-    const int64_t preB = tc - gap, preA = std::max (p0, preB - preLen);
-    if (preB - preA < (int64_t) std::llround (3.0 * ms))
-        return false;
-    const Line before = fitLine (x, preA, preB);
-    const Line after  = fitLine (x, tc + tailA, tc + tailB);
-
-    const double step = std::abs (after.at (tc) - before.at (tc));
-    if (step < 0.003)
-        return false;   // the CV did not move on this step
-
-    double noise = 0.0, tailNoise = 0.0;
-    for (int64_t i = preA; i < preB; ++i) noise = std::max (noise, std::abs (x[i] - before.at (i)));
-    for (int64_t i = tc + tailA; i < tc + tailB; ++i) tailNoise = std::max (tailNoise, std::abs (x[i] - after.at (i)));
-    if (noise > 0.25 * step || tailNoise > 0.25 * step)
-        return false;   // too noisy, or still moving 20 ms later (not a clean step)
-
-    // 3. where it starts to move, and the last moment it is still outside the tolerance
-    int64_t s = tc;
-    for (int64_t i = preB; i <= tc; ++i)
-        if (std::abs (x[i] - before.at (i)) > std::max (0.05 * step, 1.5 * noise)) { s = i; break; }
-
-    const double floorTol = 1.5 * std::max (noise, tailNoise);
-    const double tol = std::max (0.02 * step, floorTol), tol5 = std::max (0.05 * step, floorTol);
-    int64_t last = s, last5 = s;
-    for (int64_t i = s; i < tc + tailA; ++i)
-    {
-        const double dev = std::abs (x[i] - after.at (i));
-        if (dev > tol)  last = i;
-        if (dev > tol5) last5 = i;
-    }
-
-    changeStart = (double) (s - at);
-    settled = (double) (last + 1 - at);
-    if (settled5 != nullptr)
-        *settled5 = (double) (last5 + 1 - at);
-    if (curve != nullptr)
-    {
-        curve->clear();
-        const int64_t stepN = std::max (1, curveStepSamples);
-        for (int64_t i = at; i < end; i += stepN)
-        {
-            const double span = after.at (i) - before.at (i);
-            curve->push_back (std::abs (span) > 1e-12 ? (float) ((x[i] - before.at (i)) / span) : 0.0f);
-        }
-    }
-    return true;
-}
-
 // ---------------------------------------------------------------------------------------
-// Input high-pass identification.
+// Pitch measurement.
 //
-// Audio inputs are usually AC-coupled, often with a second DC-blocking stage in the
-// converter. A CV step then arrives as a jump that sags back towards zero along the
-// filter's step response. The true CV is a staircase: flat between the Q960's steps.
-// For a candidate pair of high-pass corners, the measured signal is linear in the
-// unknown step heights, so a least-squares fit over the whole capture (away from the
-// transitions themselves) tells how well that pair explains the data. The best pair is
-// then inverted exactly. A DC-coupled input simply comes out as "no high-pass".
+// Return B left carries the audio of an oscillator that follows the Q960 row (tuned high,
+// not through a VCA). Its pitch is measured once per cycle from rising zero crossings.
+// Audio passes AC coupling untouched, so the interface's DC blocking no longer matters,
+// and the result is in cents: what you actually hear.
+
+void Calibrator::trackPitch (const float* x, int64_t length, double sampleRate, std::vector<PitchPoint>& out)
+{
+    out.clear();
+    if (length < 16)
+        return;
+
+    // Remove DC / slow movement (one-pole high-pass at 30 Hz), measure the level.
+    std::vector<float> y ((size_t) length);
+    const double a = 1.0 / (1.0 + 2.0 * 3.14159265358979 * 30.0 / sampleRate);
+    double px = x[0], py = 0.0, sumSq = 0.0;
+    for (int64_t i = 0; i < length; ++i)
+    {
+        py = a * (py + x[i] - px);
+        px = x[i];
+        y[(size_t) i] = (float) py;
+        sumSq += py * py;
+    }
+    const double rms = std::sqrt (sumSq / (double) length);
+    if (rms < 1e-4)
+        return;   // nothing patched
+    const double hyst = 0.1 * rms;
+
+    // Rising zero crossings, with hysteresis against noise.
+    bool armed = false;
+    double lastCross = -1.0;
+    const double minPeriod = sampleRate / 8000.0, maxPeriod = sampleRate / 40.0;
+    for (int64_t i = 1; i < length; ++i)
+    {
+        const double v0 = y[(size_t) (i - 1)], v1 = y[(size_t) i];
+        if (v1 < -hyst)
+            armed = true;
+        if (armed && v0 < 0.0 && v1 >= 0.0)
+        {
+            const double cross = (double) (i - 1) + v0 / (v0 - v1);
+            armed = false;
+            if (lastCross >= 0.0)
+            {
+                const double period = cross - lastCross;
+                if (period >= minPeriod && period <= maxPeriod)
+                    out.push_back ({ 0.5 * (cross + lastCross), 1200.0 * std::log2 (sampleRate / period) });
+            }
+            lastCross = cross;
+        }
+    }
+}
 
 namespace
 {
-    double stepResponse (double w1, double w2, double t)
+    double medianOf (std::vector<double> v)
     {
-        if (t < 0.0) return 0.0;
-        if (w1 <= 0.0) return 1.0;
-        if (w2 <= 0.0) return std::exp (-w1 * t);
-        if (std::abs (w1 - w2) < 1e-9 * w1) return (1.0 - w1 * t) * std::exp (-w1 * t);
-        return (w1 * std::exp (-w1 * t) - w2 * std::exp (-w2 * t)) / (w1 - w2);
+        if (v.empty()) return 0.0;
+        std::nth_element (v.begin(), v.begin() + (long) v.size() / 2, v.end());
+        return v[v.size() / 2];
     }
 
-    // Solve A x = b (symmetric positive semi-definite, small) with a little ridge.
-    bool solve (std::vector<double>& A, std::vector<double>& b, int n)
+    // Pitch at time t, linearly interpolated between cycle measurements.
+    double pitchAt (const std::vector<Calibrator::PitchPoint>& p, size_t lo, size_t hi, double t)
     {
-        double maxDiag = 0.0;
-        for (int i = 0; i < n; ++i) maxDiag = std::max (maxDiag, A[(size_t) (i * n + i)]);
-        for (int i = 0; i < n; ++i) A[(size_t) (i * n + i)] += 1e-10 * maxDiag + 1e-30;
-        for (int c = 0; c < n; ++c)
-        {
-            int piv = c;
-            for (int r = c + 1; r < n; ++r)
-                if (std::abs (A[(size_t) (r * n + c)]) > std::abs (A[(size_t) (piv * n + c)])) piv = r;
-            if (std::abs (A[(size_t) (piv * n + c)]) < 1e-300) return false;
-            if (piv != c)
-            {
-                for (int k = 0; k < n; ++k) std::swap (A[(size_t) (c * n + k)], A[(size_t) (piv * n + k)]);
-                std::swap (b[(size_t) c], b[(size_t) piv]);
-            }
-            for (int r = c + 1; r < n; ++r)
-            {
-                const double f = A[(size_t) (r * n + c)] / A[(size_t) (c * n + c)];
-                if (f == 0.0) continue;
-                for (int k = c; k < n; ++k) A[(size_t) (r * n + k)] -= f * A[(size_t) (c * n + k)];
-                b[(size_t) r] -= f * b[(size_t) c];
-            }
-        }
-        for (int r = n - 1; r >= 0; --r)
-        {
-            double v = b[(size_t) r];
-            for (int k = r + 1; k < n; ++k) v -= A[(size_t) (r * n + k)] * b[(size_t) k];
-            b[(size_t) r] = v / A[(size_t) (r * n + r)];
-        }
-        return true;
+        if (lo >= hi) return 0.0;
+        if (t <= p[lo].t) return p[lo].cents;
+        if (t >= p[hi - 1].t) return p[hi - 1].cents;
+        size_t k = lo;
+        while (k + 1 < hi && p[k + 1].t < t) ++k;
+        const double f = (t - p[k].t) / std::max (1e-9, p[k + 1].t - p[k].t);
+        return p[k].cents + f * (p[k + 1].cents - p[k].cents);
     }
 }
 
-std::vector<int64_t> Calibrator::findSteps (const float* y, int64_t length, const std::vector<int64_t>& pulses,
-                                             int pre, int window, double sampleRate)
+bool Calibrator::analysePitchStep (const std::vector<PitchPoint>& track, int64_t at, int pre, int window,
+                                   double sampleRate, double coarseCents, double fineCents, double gateAt,
+                                   int curveStepSamples, PitchStep& out)
 {
-    std::vector<int64_t> steps;
-    const int64_t h = std::max<int64_t> (2, (int64_t) std::llround (1e-3 * sampleRate));
-    for (const auto at : pulses)
-    {
-        const int64_t p0 = std::max<int64_t> (h, at - pre), end = std::min<int64_t> (length - h, at + window);
-        double preMax = 0.0, best = 0.0;
-        int64_t tc = -1;
-        for (int64_t i = p0; i < at && i < end; ++i)
-            preMax = std::max (preMax, (double) std::abs (y[i + h] - y[i - h]));
-        for (int64_t i = std::max (at, p0); i < end; ++i)
-        {
-            const double d = std::abs ((double) y[i + h] - (double) y[i - h]);
-            if (d > best) { best = d; tc = i; }
-        }
-        if (tc >= 0 && best > 0.002 && best > 4.0 * preMax)
-            steps.push_back (tc);
-    }
-    return steps;
-}
+    const double ms = sampleRate / 1000.0;
+    const double from = (double) (at - pre), to = (double) (at + window);
+    size_t lo = 0;
+    while (lo < track.size() && track[lo].t < from) ++lo;
+    size_t hi = lo;
+    while (hi < track.size() && track[hi].t < to) ++hi;
+    if (hi - lo < 20)
+        return false;   // no usable oscillator signal
 
-Calibrator::HighpassModel Calibrator::identifyHighpass (const float* y, int64_t length, double sampleRate,
-                                                        const std::vector<int64_t>& steps)
-{
-    HighpassModel best;
-    if (steps.size() < 2 || length < 1000)
-        return best;
-
-    // Decimate to ~500 Hz; the filter is slow, the transitions are masked out anyway.
-    const int64_t D = std::max<int64_t> (1, (int64_t) std::llround (sampleRate / 500.0));
-    const int64_t nd = length / D;
-    std::vector<double> yd ((size_t) nd), td ((size_t) nd);
-    std::vector<char> use ((size_t) nd, 1);
-    for (int64_t j = 0; j < nd; ++j)
+    // 1. the transition: where the pitch changes fastest
+    double tc = -1.0, best = 0.0;
+    for (double t = (double) at + ms; t < to - 45.0 * ms; t += 0.25 * ms)
     {
-        double acc = 0.0;
-        for (int64_t k = 0; k < D; ++k) acc += y[j * D + k];
-        yd[(size_t) j] = acc / (double) D;
-        td[(size_t) j] = ((double) (j * D) + 0.5 * (double) D) / sampleRate;
+        const double d = std::abs (pitchAt (track, lo, hi, t + ms) - pitchAt (track, lo, hi, t - ms));
+        if (d > best) { best = d; tc = t; }
     }
-    const double guardBefore = 0.005, guardAfter = 0.030;
-    // The start of the capture may hold an edge the model can't see (whatever happened
-    // just before recording began); the decaying remainder is covered by the
-    // initial-condition terms below.
-    for (int64_t j = 0; j < nd && td[(size_t) j] < 0.030; ++j) use[(size_t) j] = 0;
-    for (const auto tc : steps)
-    {
-        const double t = (double) tc / sampleRate;
-        for (int64_t j = 0; j < nd; ++j)
-            if (td[(size_t) j] > t - guardBefore && td[(size_t) j] < t + guardAfter) use[(size_t) j] = 0;
-    }
+    if (tc < 0.0)
+        return false;
 
-    const int K = (int) steps.size();
-    auto sse = [&] (double f1, double f2) -> double
+    // 2. the old and the new pitch (medians, robust against the odd bad cycle)
+    std::vector<double> b, a;
+    for (size_t k = lo; k < hi; ++k)
     {
-        const double w1 = 2.0 * 3.14159265358979 * f1, w2 = 2.0 * 3.14159265358979 * f2;
-        const int extra = 1 + (w1 > 0.0 ? 1 : 0) + (w2 > 0.0 ? 1 : 0);
-        const int n = K + extra;
-        std::vector<double> A ((size_t) (n * n), 0.0), b ((size_t) n, 0.0), col ((size_t) n);
-        auto fill = [&] (int64_t j)
-        {
-            const double t = td[(size_t) j];
-            int c = 0;
-            col[(size_t) c++] = 1.0;
-            if (w1 > 0.0) col[(size_t) c++] = std::exp (-w1 * t);
-            if (w2 > 0.0) col[(size_t) c++] = std::exp (-w2 * t);
-            for (int k = 0; k < K; ++k)
-                col[(size_t) c++] = stepResponse (w1, w2, t - (double) steps[(size_t) k] / sampleRate);
-        };
-        for (int64_t j = 0; j < nd; ++j)
-        {
-            if (! use[(size_t) j]) continue;
-            fill (j);
-            for (int r = 0; r < n; ++r)
-            {
-                const double cr = col[(size_t) r];
-                if (cr == 0.0) continue;
-                b[(size_t) r] += cr * yd[(size_t) j];
-                for (int c = r; c < n; ++c) A[(size_t) (r * n + c)] += cr * col[(size_t) c];
-            }
-        }
-        for (int r = 0; r < n; ++r)
-            for (int c = 0; c < r; ++c) A[(size_t) (r * n + c)] = A[(size_t) (c * n + r)];
-        if (! solve (A, b, n))
-            return 1e300;
-        double e = 0.0;
-        for (int64_t j = 0; j < nd; ++j)
-        {
-            if (! use[(size_t) j]) continue;
-            fill (j);
-            double m = 0.0;
-            for (int c = 0; c < n; ++c) m += col[(size_t) c] * b[(size_t) c];
-            e += (yd[(size_t) j] - m) * (yd[(size_t) j] - m);
-        }
-        return e;
+        if (track[k].t >= tc - 15.0 * ms && track[k].t < tc - 3.0 * ms) b.push_back (track[k].cents);
+        if (track[k].t >= tc + 25.0 * ms && track[k].t < tc + 45.0 * ms) a.push_back (track[k].cents);
+    }
+    if (b.size() < 3 || a.size() < 3)
+        return false;
+    const double before = medianOf (b), after = medianOf (a);
+    const double step = after - before;
+
+    // cycle-to-cycle wobble of the steady pitch (90th percentile, so one bad cycle can't
+    // widen the tolerances)
+    std::vector<double> dev;
+    for (double v : b) dev.push_back (std::abs (v - before));
+    for (double v : a) dev.push_back (std::abs (v - after));
+    std::sort (dev.begin(), dev.end());
+    const double noise = dev[(size_t) std::lround (0.9 * (double) (dev.size() - 1))];
+    if (std::abs (step) < 15.0 || noise > 0.25 * std::abs (step))
+        return false;   // the pitch did not move on this step (or the signal is too unsteady)
+
+    // 3. start, and the last cycle still outside each tolerance
+    const double startTol = std::max (0.05 * std::abs (step), 1.5 * noise);
+    double start = tc;
+    size_t ks = lo;
+    for (size_t k = lo; k < hi; ++k)
+        if (track[k].t >= tc - 5.0 * ms && std::abs (track[k].cents - before) > startTol) { start = track[k].t; ks = k; break; }
+
+    auto settleTime = [&] (double tol) -> double
+    {
+        size_t last = ks;
+        bool any = false;
+        for (size_t k = ks; k < hi && track[k].t < tc + 25.0 * ms; ++k)
+            if (std::abs (track[k].cents - after) > tol) { last = k; any = true; }
+        if (! any || last + 1 >= hi)
+            return start;
+        // interpolate between the last cycle outside the tolerance and the next one
+        const double d0 = std::abs (track[last].cents - after), d1 = std::abs (track[last + 1].cents - after);
+        const double f = d0 > d1 ? (d0 - tol) / (d0 - d1) : 1.0;
+        return track[last].t + std::clamp (f, 0.0, 1.0) * (track[last + 1].t - track[last].t);
     };
 
-    // Coarse grid over corner frequencies (0 = no such stage), then refine.
-    const double grid[] { 0.0, 0.1, 0.15, 0.22, 0.33, 0.5, 0.7, 1.0, 1.4, 2.0, 2.8, 4.0, 5.6, 8.0, 11.0, 16.0, 22.0 };
-    best.residual = 1e300;
-    for (double f1 : grid)
-        for (double f2 : grid)
-        {
-            if (f2 > f1 || (f1 == 0.0 && f2 > 0.0) || (f1 > 0.0 && f2 == f1)) continue;
-            const double e = sse (f1, f2);
-            if (e < best.residual) { best.residual = e; best.f1 = f1; best.f2 = f2; }
-        }
-    for (int it = 0; it < 4 && best.f1 > 0.0; ++it)
-    {
-        const double k = it < 2 ? 1.18 : 1.06;
-        const HighpassModel centre = best;
-        for (double m1 : { 1.0 / k, 1.0, k })
-            for (double m2 : { 1.0 / k, 1.0, k })
-            {
-                const double f1 = centre.f1 * m1, f2 = centre.f2 * m2;
-                if (f2 >= f1 * 0.999 && f2 > 0.0) continue;
-                const double e = sse (f1, f2);
-                if (e < best.residual) { best.residual = e; best.f1 = f1; best.f2 = f2; }
-            }
-    }
-    return best;
-}
+    out.stepCents = step;
+    out.noiseCents = noise;
+    out.start = (start - (double) at);
+    out.coarse = (settleTime (std::max (coarseCents, 1.5 * noise)) - (double) at);
+    out.fine = (settleTime (std::max (fineCents, 1.5 * noise)) - (double) at);
+    out.errorAtGate = gateAt >= 0.0 ? std::abs (pitchAt (track, lo, hi, (double) at + gateAt) - after) : -1.0;
 
-void Calibrator::undoHighpass (const float* y, int64_t length, double sampleRate, const HighpassModel& m,
-                               std::vector<float>& out)
-{
-    out.assign (y, y + length);
-    for (double f : { m.f1, m.f2 })
-    {
-        if (f <= 0.0 || length < 2) continue;
-        // inverse of y[n] = a (y[n-1] + x[n] - x[n-1])
-        const double a = 1.0 / (1.0 + 2.0 * 3.14159265358979 * f / sampleRate);
-        double xPrev = out[0], yPrev = out[0];
-        for (int64_t i = 1; i < length; ++i)
-        {
-            const double yi = out[(size_t) i];
-            const double xi = xPrev + yi / a - yPrev;
-            out[(size_t) i] = (float) xi;
-            xPrev = xi;
-            yPrev = yi;
-        }
-    }
+    // 4. the curve for the graph: cents from the new pitch, approaching from below
+    out.curve.clear();
+    const double sign = step > 0.0 ? 1.0 : -1.0;
+    for (int64_t i = at; i < at + window; i += std::max (1, curveStepSamples))
+        out.curve.push_back ((float) ((pitchAt (track, lo, hi, (double) i) - after) * sign));
+    return true;
 }
 
 void Calibrator::analyse()
@@ -491,55 +346,55 @@ void Calibrator::analyse()
     const double toMs = 1000.0 / sr;
     const int n = sent.load();
 
-    std::vector<double> ref, voice, cvS, cvSettle, cvSettle5, gate, margin, margin5;
+    std::vector<double> ref, voice, gate, pStart, pCoarse, pFine, mCoarse, mFine, errGate;
     std::vector<std::vector<float>> curves;
 
-    // The CV return: undo the input's high-pass (AC coupling, converter DC filter) first.
-    std::vector<float> restored;
-    const float* cvSignal = capture[kInCv].data();
-    HighpassModel hp;
-    if (cfg.cvInputAcCoupled && recorded > 0)
-    {
-        std::vector<int64_t> pulses;
-        for (int k = 0; k < n; ++k) pulses.push_back (emitted[(size_t) k] - recStart);
-        const auto steps = findSteps (cvSignal, recorded, pulses, pre, win, sr);
-        hp = identifyHighpass (cvSignal, recorded, sr, steps);
-        undoHighpass (cvSignal, recorded, sr, hp, restored);
-        cvSignal = restored.data();
-    }
+    std::vector<PitchPoint> track;
+    trackPitch (capture[kInPitch].data(), recorded, sr, track);
+    const int curveStep = std::max (1, (int) std::llround (0.25e-3 * sr));
+    const int span = std::max (2, (int) std::llround (0.25e-3 * sr));
+
     for (int k = 0; k < n; ++k)
     {
         const int64_t at = emitted[(size_t) k] - recStart;
-        double o = 0.0, cs = 0.0, ce = 0.0, g = 0.0;
+        double o = 0.0, g = 0.0;
         if (findOnset (capture[kInRef].data(), recorded, at, pre, win, o))   ref.push_back (o * toMs);
         if (findOnset (capture[kInVoice].data(), recorded, at, pre, win, o)) voice.push_back (o * toMs);
-        double ce5 = 0.0;
-        std::vector<float> curve;
-        const int curveStep = std::max (1, (int) std::llround (0.25e-3 * sr));
-        bool hasCv = findSettle (cvSignal, recorded, at, pre, win, sr, cs, ce, &ce5, &curve, curveStep);
-        if (hasCv)
-            curves.push_back (std::move (curve));
-        const int span = std::max (2, (int) std::llround (0.25e-3 * sr));
         const bool hasGate = findEdge (capture[kInGate].data(), recorded, at, pre, win, span, g);
-        if (hasCv)   { cvS.push_back (cs * toMs); cvSettle.push_back (ce * toMs); cvSettle5.push_back (ce5 * toMs); }
         if (hasGate) gate.push_back (g * toMs);
-        if (hasCv && hasGate) { margin.push_back ((g - ce) * toMs); margin5.push_back ((g - ce5) * toMs); }
+
+        PitchStep ps;
+        if (analysePitchStep (track, at, pre, win, sr, cfg.coarseCents, cfg.fineCents, hasGate ? g : -1.0, curveStep, ps))
+        {
+            pStart.push_back (ps.start * toMs);
+            pCoarse.push_back (ps.coarse * toMs);
+            pFine.push_back (ps.fine * toMs);
+            curves.push_back (std::move (ps.curve));
+            if (hasGate)
+            {
+                mCoarse.push_back ((g - ps.coarse) * toMs);
+                mFine.push_back ((g - ps.fine) * toMs);
+                errGate.push_back (ps.errorAtGate);
+            }
+        }
     }
 
     CalibrationResult r;
     r.pulsesSent = n;
-    r.inputHighpassHz1 = hp.f1;
-    r.inputHighpassHz2 = hp.f2;
-    r.ref      = makeStat (ref);
-    r.voice    = makeStat (voice);
-    r.cvStart  = makeStat (cvS);
-    r.cvSettle = makeStat (cvSettle);
-    r.gate     = makeStat (gate);
-    r.margin   = makeStat (margin);
-    r.cvSettle5 = makeStat (cvSettle5);
-    r.cvCurves = std::move (curves);
-    r.curveStepMs = 1000.0 * std::max (1, (int) std::llround (0.25e-3 * sr)) / sr;
-    r.margin5   = makeStat (margin5);
+    r.ref         = makeStat (ref);
+    r.voice       = makeStat (voice);
+    r.gate        = makeStat (gate);
+    r.pitchStart  = makeStat (pStart);
+    r.pitchCoarse = makeStat (pCoarse);
+    r.pitchFine   = makeStat (pFine);
+    r.marginCoarse = makeStat (mCoarse);
+    r.marginFine   = makeStat (mFine);
+    r.errorAtGate  = makeStat (errGate);
+    r.pitchCurves  = std::move (curves);
+    r.curveStepMs  = 1000.0 * curveStep / sr;
+    r.coarseCents  = cfg.coarseCents;
+    r.fineCents    = cfg.fineCents;
+    r.pitchSignal  = track.size() > 100;
 
     const bool hasRef   = r.ref.count >= 3;
     const bool hasVoice = r.voice.count >= 3;
@@ -562,11 +417,11 @@ void Calibrator::analyse()
         r.advanceValid = true;
     }
 
-    if (r.margin.count >= 2)
+    if (r.marginFine.count >= 2)
     {
         r.marginValid = true;
-        r.suggestedExtraGateDelayMs = std::max (0.0, cfg.targetMarginMs - r.margin.min);
-        r.suggestedExtraGateDelay5Ms = std::max (0.0, cfg.targetMarginMs - r.margin5.min);
+        r.suggestedExtraGateDelayCoarseMs = std::max (0.0, cfg.targetMarginMs - r.marginCoarse.min);
+        r.suggestedExtraGateDelayFineMs   = std::max (0.0, cfg.targetMarginMs - r.marginFine.min);
     }
 
     res = r;

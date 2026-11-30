@@ -36,7 +36,7 @@ juce::AudioProcessor::BusesProperties ModSyncProcessor::makeBuses()
     // the return signals go on buses 1 and 2 and the main input stays off.
     b = b.withInput ("Unused", juce::AudioChannelSet::mono(), false)
          .withInput ("Return A (Ref | Voice)", juce::AudioChannelSet::stereo(), true)
-         .withInput ("Return B (Q960 CV | Gate)", juce::AudioChannelSet::stereo(), true);
+         .withInput ("Return B (VCO Pitch | Gate)", juce::AudioChannelSet::stereo(), true);
     for (int i = 0; i < kNumOutputs; ++i)
         b = b.withOutput (ModSyncProcessor::outputNames[i], juce::AudioChannelSet::mono(), true);
     return b;
@@ -86,12 +86,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout ModSyncProcessor::createLayo
     l.add (std::make_unique<APF> (id ("calReported"), "Host Round Trip", range (0.0f, 200.0f, 0.01f), 0.0f,
            juce::AudioParameterFloatAttributes().withStringFromValueFunction (
                [] (float v, int) { return v <= 0.0f ? juce::String ("unknown") : juce::String (v, 2) + " ms"; })));
-    l.add (std::make_unique<juce::AudioParameterChoice> (id ("calCvInput"), "CV Return Input",
-           juce::StringArray { "AC-coupled (most interfaces)", "DC-coupled" }, 0));
     l.add (std::make_unique<juce::AudioParameterChoice> (id ("midiInput"), "MIDI Gate Input",
-           juce::StringArray { "Return B right (Gate)", "Return B left (CV)", "Return A right (Voice)", "Return A left (Loopback)" }, 0));
+           juce::StringArray { "Return B right (Gate)", "Return B left (Pitch)", "Return A right (Voice)", "Return A left (Loopback)" }, 0));
     l.add (std::make_unique<juce::AudioParameterInt> (id ("midiNotes"), "MIDI Notes To Measure", 8, 128, 32));
-    l.add (std::make_unique<APF> (id ("calMargin"), "Target CV Margin", range (0.0f, 5.0f, 0.1f), 1.0f, msAttr (1)));
+    l.add (std::make_unique<APF> (id ("calMargin"), "Target Pitch Margin", range (0.0f, 5.0f, 0.1f), 1.0f, msAttr (1)));
     return l;
 }
 
@@ -205,11 +203,11 @@ void ModSyncProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     auto b = getBusBuffer (buffer, true, 2);
     if (a.getNumChannels() > 0) ins[kInRef]   = a.getReadPointer (0);
     if (a.getNumChannels() > 1) ins[kInVoice] = a.getReadPointer (1);
-    if (b.getNumChannels() > 0) ins[kInCv]    = b.getReadPointer (0);
+    if (b.getNumChannels() > 0) ins[kInPitch] = b.getReadPointer (0);
     if (b.getNumChannels() > 1) ins[kInGate]  = b.getReadPointer (1);
     calibrator.processBlock (engine, ins, kNumInputs, n, t.playing);
     {
-        static constexpr int inputFor[] { kInGate, kInCv, kInVoice, kInRef };
+        static constexpr int inputFor[] { kInGate, kInPitch, kInVoice, kInRef };
         const int sel = juce::jlimit (0, 3, (int) apvts.getRawParameterValue ("midiInput")->load());
         midiMeter.process (ins[inputFor[sel]], n, engine.outputTime(), t, engine.latencySamples());
     }
@@ -289,7 +287,6 @@ bool ModSyncProcessor::startCalibration()
     c.pulseMs = v ("pulseWidth");
     c.reportedRoundTripMs = v ("calReported");
     c.targetMarginMs = v ("calMargin");
-    c.cvInputAcCoupled = (int) v ("calCvInput") == 0;
     const bool ok = calibrator.start (c);
     if (ok)
         lastWasMidi = false;

@@ -11,7 +11,7 @@ It covers the three problems:
 |---|---|---|
 | 1. Latency and jitter | MIDI clock → 553 adds USB/MIDI jitter (~1 ms) and a latency nobody compensates | Clock is an audio pulse, accurate to the sample. Cubase delay compensation plus a **calibrated Advance** puts the modular's sound on the grid |
 | 2. First step skipped on start | The sequencer is sitting on step 1 and the first clock moves it to step 2. Or a stale state is left over from the last stop | Every start, and every cycle-loop jump, sends a **Reset a few ms before the first clock**. That clock then plays step 1. Starting in mid-pattern works too: the plugin either chases or waits for the next pattern start |
-| 3. Q960 CV still moving when the gate opens | The 568 row that shifts the Q960 and the rows that gate the voices fire together. The Q960 needs a few ms to change and settle, but the envelope opens at once | Put the voice gates through the **511AC gate delay** so they open a few ms later. Calibration measures the CV settling time and tells you how much delay to set |
+| 3. Q960 CV still moving when the gate opens | The 568 row that shifts the Q960 and the rows that gate the voices fire together. The Q960 needs a few ms to change and settle, but the envelope opens at once | Put the voice gates through the **511AC gate delay** so they open a few ms later. Calibration measures, from a VCO's pitch, when each note is in tune and tells you how much delay to set |
 
 **Full user manual (setup with a UAD Apollo, patching, calibration, reference):
 [docs/ModSync-Manual.html](docs/ModSync-Manual.html)**: download it and open it in a browser.
@@ -37,8 +37,8 @@ It covers the three problems:
  568 row C ──► 511AC in 2 ──► 511AC out 2 ─────► Voice 2 ADSR gate
  568 row D ──► 511AC in 3 ──► 511AC out 3 ─────► Voice 3 ADSR gate
 
- Q960 row 1 CV ──┬─► Voice 1 VCO 1V/oct
-                 └─► IN 3   (calibration: CV settling)
+ Q960 row 1 CV ────► Voice 1 VCO 1V/oct
+ Voice 1 VCO audio out ──► IN 3 (calibration: pitch, VCO tuned ~1-2 kHz, no filter/VCA)
  Q960 row 2 CV ────► Voice 2 VCO 1V/oct
  Q960 row 3 CV ────► Voice 3 VCO 1V/oct
 
@@ -81,10 +81,9 @@ How it plays:
   triggers, and chase bursts use short pulses so the coupling can't sag them below
   the threshold. Choose *DC-coupled* only for DC-coupled outputs, which allow
   real gates.
-* The **CV calibration input (IN 3)** can be AC-coupled, like almost every audio
-  input: leave *CV Return Input* on *AC-coupled*. ModSync fits the input's high-pass
-  and undoes it to get the Q960's CV steps back. Choose *DC-coupled* only for a
-  DC-coupled input.
+* The **pitch input (IN 3)** takes a VCO's *audio*, so any (AC-coupled) audio input
+  works: ModSync tracks the oscillator's pitch cycle by cycle and measures the Q960's
+  settling in cents.
 
 ---
 
@@ -99,7 +98,7 @@ How it plays:
    fader at 0 dB and no inserts. Keep them out of your main mix.
 3. Return tracks: one stereo audio track with input = interface IN 1/IN 2 → send it
    to ModSync's side-chain **Return A** (left = loopback, right = voice). If you patched
-   IN 3/IN 4, make a second one for **Return B** (left = Q960 CV, right = gate). Turn
+   IN 3/IN 4, make a second one for **Return B** (left = VCO pitch, right = gate). Turn
    on *Monitor* on these tracks so they reach the plugin while stopped. Your normal
    recording track for the modular can use IN 2 as usual.
 4. Optional: put MIDI parts on channels 1–4 of the ModSync track to drive
@@ -126,9 +125,12 @@ stopped: the new value takes effect at the next stop.
    * **Advance:** press **Apply Advance**. This is how early the clock has to leave so
      the voice sounds on the grid. It covers the 568's response, the 511AC delay, the
      envelope attack, and any interface latency the driver doesn't report.
-   * **Q960 CV → gate margin:** if it says *"Gate opens while the CV is still moving"*,
-     turn the 511AC up by the amount shown and **calibrate again**. More gate delay also
-     means more Advance.
+   * **Pitch at the gate:** how many cents each note is still off its new pitch when its
+     gate opens, and the margin to the 20-cent and 5-cent points. If it says *"The gate
+     opens before the note is in tune"*, turn the 511AC up by the amount shown and
+     **calibrate again**. More gate delay also means more Advance. For this, patch the
+     audio of a VCO following Q960 row 1 (tuned to about 1–2 kHz, straight to the
+     interface, no filter or VCA) into IN 3.
 4. Press Play once. The start reset puts the 568 and the Q960 back on step 1.
 
 *Host Round Trip* (optional): enter the input + output latency shown under
@@ -208,7 +210,7 @@ details from the manuals, so check them once:
 
 ```
 modsync/core/SyncEngine.*   transport → pulses/gates; delay-compensation scheduling
-modsync/core/Calibrator.*   test pulses, onset/settling detection, suggestions
+modsync/core/Calibrator.*   test pulses, onset detection, pitch tracking, suggestions
 modsync/core/MidiLatencyMeter.*  MIDI-converter gate timing vs. the grid
 modsync/plugin/             JUCE VST3 wrapper and editor
 modsync/tests/              behavioural model of the rig + tests
@@ -221,8 +223,9 @@ with a slow CV, the 511AC and the voices. They check:
 * calibration recovers the modular's delay and any latency the driver doesn't report
 * after calibration, recorded gates land within 0.3 ms of the grid
 * the first step played is step 1, and the Q960 is on stage 1 at the first gate
-* the margin check flags a 1 ms gate delay and clears an 8 ms one
-* the margin reads the same through AC-coupled inputs (1–8 Hz high-pass) as DC
+* the pitch measurement matches the simulated Q960 + VCO to about 0.1 ms, through
+  DC- and AC-coupled (one- and two-stage) inputs, with noise, sine or saw oscillators
+* the margin check flags a 1 ms gate delay and clears a 12 ms one
 * through AC-coupled outputs (2–10 Hz high-pass), resets, chases and loops still land
 * starts in mid-pattern work in both Chase and Wait modes
 * cycle loops (aligned and not) never double or drop a clock

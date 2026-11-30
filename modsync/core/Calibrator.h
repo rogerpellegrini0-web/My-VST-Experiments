@@ -2,14 +2,16 @@
 
 // ModSync calibration: sends test pulses, listens to what comes back from the modular,
 // and works out how early the plugin has to send its clock so the modular lands on the
-// grid, and whether the Q960's CV has settled before the voice gate opens.
+// grid, and whether the Q960's note has reached its new pitch before the voice gate opens.
 //
 // Return inputs (any may be missing):
 //   kInRef   - a mult of the pulse output straight back into the interface (loopback).
 //              Measures the interface's own round trip, so it can be taken out.
 //   kInVoice - the voice audio (VCA / mixer out).
-//   kInCv    - the Q960 row CV (needs a DC-coupled input).
-//   kInGate  - the delayed voice gate (511AC out) (DC-coupled input preferred).
+//   kInPitch - audio of an oscillator that follows the Q960 row, tuned high (about
+//              1-2 kHz) and not through a VCA. Its pitch is tracked cycle by cycle, so
+//              the settling is measured in cents and AC coupling doesn't matter.
+//   kInGate  - the delayed voice gate (511AC out).
 //
 // Threads: start()/cancel()/analyse()/result() on the message thread, processBlock() on
 // the audio thread. The capture buffer is allocated in prepare(), never on the audio thread.
@@ -23,7 +25,7 @@
 namespace modsync
 {
 
-enum Input : int { kInRef = 0, kInVoice, kInCv, kInGate, kNumInputs };
+enum Input : int { kInRef = 0, kInVoice, kInPitch, kInGate, kNumInputs };
 
 struct CalibrationConfig
 {
@@ -34,8 +36,9 @@ struct CalibrationConfig
     int    pulseOutput        = kClock; // kClock (568 path) or kLane1 (direct gate lane)
     double pulseMs            = 5.0;
     double reportedRoundTripMs = 0.0;   // host's input+output latency; 0 = unknown
-    double targetMarginMs     = 1.0;    // wanted gap between "CV settled" and "gate opens"
-    bool   cvInputAcCoupled   = false;  // undo the input's high-pass before judging the CV
+    double targetMarginMs     = 1.0;    // wanted gap between "pitch settled (fine)" and "gate opens"
+    double coarseCents        = 20.0;   // "nearly there": a slide is still faintly audible
+    double fineCents          = 5.0;    // "there": below what anyone hears
 };
 
 struct Stat
@@ -49,12 +52,17 @@ struct Stat
 struct CalibrationResult
 {
     int  pulsesSent = 0;
-    Stat ref, voice, cvSettle, cvStart, gate, margin;
-    Stat cvSettle5, margin5;            // the same, for "within 5 %" instead of 2 %
+    Stat ref, voice, gate;               // ms after the pulse left
+    Stat pitchStart;                     // ms: the oscillator starts to move
+    Stat pitchCoarse, pitchFine;         // ms: within coarseCents / fineCents of the new pitch
+    Stat marginCoarse, marginFine;       // ms: gate opens - pitch settled (negative = too early)
+    Stat errorAtGate;                    // cents still to go when the gate opens
+    double coarseCents = 20.0, fineCents = 5.0;
+    bool   pitchSignal = false;          // an oscillator was found on the pitch input
 
-    // Every Q960 transition seen, normalised (0 = old pitch, 1 = new pitch). Point j is
-    // j * curveStepMs after the test pulse left the plugin, like the other timings.
-    std::vector<std::vector<float>> cvCurves;
+    // Every Q960 step seen, as cents from its new pitch, approaching from below (the old
+    // pitch is at -|step|). Point j is j * curveStepMs after the test pulse left.
+    std::vector<std::vector<float>> pitchCurves;
     double curveStepMs = 0.25;
 
     bool   advanceValid = false;
@@ -63,12 +71,9 @@ struct CalibrationResult
     bool   driverErrorKnown = false;
     double driverErrorMs = 0.0;         // ref - reported: latency the driver did not report
 
-    double inputHighpassHz1 = 0.0;      // what the CV input's high-pass was identified as (0 = none)
-    double inputHighpassHz2 = 0.0;
-
     bool   marginValid = false;
-    double suggestedExtraGateDelayMs = 0.0;   // add this to the 511AC delay (CV within 2 %)
-    double suggestedExtraGateDelay5Ms = 0.0;  // the same for "within 5 %"
+    double suggestedExtraGateDelayCoarseMs = 0.0;   // add this to the 511AC delay (coarse tolerance)
+    double suggestedExtraGateDelayFineMs   = 0.0;   // the same for the fine tolerance
 };
 
 class Calibrator
@@ -100,22 +105,21 @@ public:
     // `span` samples rather than the level, so the slow undershoot after an earlier gate
     // is not mistaken for a new one.
     static bool findEdge (const float* x, int64_t length, int64_t at, int pre, int window, int span, double& edge);
-    // settled: within 2 % of the step; settled5 (optional): within 5 %.
-    // curve (optional): the transition normalised to 0 = old value, 1 = new value,
-    // from `at` to `at + window`, one point every curveStepSamples.
-    static bool findSettle (const float* x, int64_t length, int64_t at, int pre, int window, double sampleRate,
-                            double& changeStart, double& settled, double* settled5 = nullptr,
-                            std::vector<float>* curve = nullptr, int curveStepSamples = 12);
+    // Pitch of an oscillator, once per cycle: time (samples, cycle midpoint) and cents.
+    struct PitchPoint { double t; double cents; };
+    static void trackPitch (const float* x, int64_t length, double sampleRate, std::vector<PitchPoint>& out);
 
-    // AC-coupled inputs: find the CV steps, fit a one- or two-stage high-pass that explains
-    // the whole capture, and invert it (see Calibrator.cpp).
-    struct HighpassModel { double f1 = 0.0, f2 = 0.0, residual = 0.0; };   // corners in Hz, 0 = none
-    static std::vector<int64_t> findSteps (const float* y, int64_t length, const std::vector<int64_t>& pulses,
-                                           int pre, int window, double sampleRate);
-    static HighpassModel identifyHighpass (const float* y, int64_t length, double sampleRate,
-                                           const std::vector<int64_t>& steps);
-    static void undoHighpass (const float* y, int64_t length, double sampleRate, const HighpassModel& m,
-                              std::vector<float>& out);
+    // One Q960 step seen in the pitch track. Times in samples after `at`.
+    struct PitchStep
+    {
+        double start = 0.0, coarse = 0.0, fine = 0.0;
+        double stepCents = 0.0, noiseCents = 0.0;
+        double errorAtGate = -1.0;      // cents from the new pitch when the gate opened
+        std::vector<float> curve;       // cents from the new pitch, approaching from below
+    };
+    static bool analysePitchStep (const std::vector<PitchPoint>& track, int64_t at, int pre, int window,
+                                  double sampleRate, double coarseCents, double fineCents, double gateAt,
+                                  int curveStepSamples, PitchStep& out);
 
 private:
     void set (State s) { st.store ((int) s, std::memory_order_release); }
