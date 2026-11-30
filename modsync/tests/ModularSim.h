@@ -37,6 +37,8 @@ struct Rig
     int    inLatency  = 260;          // samples, interface input
     bool   resetIsFirstStep = false;  // 568 start behaviour
     bool   extraClockAfterReset = false;  // first clock after a reset is silent
+    bool   resetParksOnStep1 = false;     // the real Moon 568: reset puts it ON step 1, silently,
+                                          // and the next clock goes to step 2
     double minClockIntervalMs = 0.0;      // clocks closer than this to the last one are missed
                                           // (the real 568 misses 2 ms chase clocks, follows 5 ms)
     int    respond568 = 20;           // samples from clock edge to row gates
@@ -129,7 +131,7 @@ struct Rig
                 pendingSteps.push_back ({ hw + respond568, 0 });
             }
             else
-                index = extraClockAfterReset ? -2 : -1;
+                index = resetParksOnStep1 ? 0 : extraClockAfterReset ? -2 : -1;
             // Reset is multed to the Q960's stage 9 (Stop) trigger input: rows at 0 V,
             // and the next shift goes to stage 1.
             stage = kStop;

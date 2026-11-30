@@ -72,9 +72,9 @@ struct Settings
     float  level             = 1.0f;    // output level of a high pulse or gate (full scale = 1)
 
     StartMode startMode      = StartMode::ResetThenClock;
-    double resetLeadMs       = 2.0;     // reset precedes the first clock by this much
+    double resetLeadMs       = 10.0;    // reset precedes the first clock by this much (a Moon 568 needs ~10 ms)
     ChaseMode chase          = ChaseMode::Burst;
-    double chaseIntervalMs   = 5.0;     // spacing of burst clocks (a Moon 568 misses them at 2 ms)
+    double chaseIntervalMs   = 10.0;    // spacing of burst clocks (a Moon 568 misses some at 5 ms)
     bool   resetOnStop       = false;
     bool   resyncEachPattern = false;   // send a reset before every pattern start too
 

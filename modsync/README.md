@@ -159,8 +159,8 @@ It needs *Host Round Trip* or a calibration loopback to know where recordings la
 
 | Situation | What ModSync sends |
 |---|---|
-| Play from a pattern start (e.g. bar 1) | Reset (`Reset Lead` before the clock, 4 ms), then the clock: step 1 plays on the downbeat |
-| Play from mid-pattern, *Chase* | Reset, then a burst of fast clocks (every `Chase Interval`, 5 ms) up to the right step, then the clock on time. The shift row chases the Q960 along with it. Voices can give a short blip during the burst |
+| Play from a pattern start (e.g. bar 1) | Reset (`Reset Lead` before the clock, 10 ms), then the clock: step 1 plays on the downbeat |
+| Play from mid-pattern, *Chase* | Reset, then a burst of fast clocks (every `Chase Interval`, 10 ms) up to the right step, then the clock on time. The shift row chases the Q960 along with it. Voices can give a short blip during the burst |
 | Play from mid-pattern, *Wait* | Holds the clock until the next pattern start, then starts cleanly |
 | Cycle loop jumps back | Same as a start at the loop's start. The reset is placed *before* the jump using the latency budget, so the loop's first step is never late |
 | Stop | Clock stops and Run goes low. With *Reset On Stop*, also a reset |
@@ -170,14 +170,22 @@ It needs *Host Round Trip* or a calibration loopback to know where recordings la
   bar). Set it to the 568 row length you use (up to 32). It only matters for
   mid-pattern starts, loops that don't start on a pattern boundary, and the Bar output.
   With rows of different lengths, start from bar 1 or use *Wait*.
-* *Start Behaviour*: most sequencers, including this rig's 568, go to step 1 on the
-  first clock after a reset, which is the default. If a sequencer *jumps onto step 1 at
-  the reset* (step 2 on the downbeat), use *Reset plays step 1*; if it ignores the first
-  clock after a reset, use *Reset, one silent clock, then step 1*.
-* *Chase Interval*: the 568 misses chase clocks 2 ms apart but follows them at 5 ms (the
-  default). Missed chase clocks after a start just past a step boundary put everything
-  exactly one step late. The status line shows where each start landed and whether
-  ModSync chased.
+* **The Moon 568 (confirmed on the rig):** a reset (Reset All or the 568A row resets)
+  parks every row *on* step 1 without playing it; the next clock goes to step 2. Step 1
+  only sounds when a clock wraps onto it. So on the 568 **the music starts on step 2**:
+  step 1 is a "home" step, like the Q960's stage 9 (for 32-step patterns it holds the
+  last step, which plays on the wrap just before each reset). It also needs about 10 ms
+  after a reset and clocks about 10 ms apart. The **Moon 568 preset** button sets: 1/16,
+  Pattern Length 32, *Reset, then clock plays step 1*, Chase, Reset Lead 10 ms, Chase
+  Interval 10 ms, Reset Every Pattern on, Reset On Stop off. *Set Reset Pos* on the 568
+  sets where a row loops, not where the reset sends it; leave it cleared.
+* *Start Behaviour*: the default (*Reset, then clock plays step 1*) suits the 568 with
+  its home step. *Reset plays step 1* and *Reset, one silent clock, then step 1* are for
+  sequencers that behave differently. Test with an uneven pattern (a single trigger):
+  an every-other-step pattern can't show whether things are a step early or late.
+* *Chase Interval* / *Reset Lead* default to 10 ms. With the 100 ms Latency Budget that
+  chases up to about 8 steps; deeper starts wait for the next pattern start. The status
+  line shows where each start landed and whether ModSync chased.
 * The reset pulse is kept shorter than `Reset Lead`, so it is over before the first
   clock arrives. Many sequencers ignore clocks while reset is held high.
 
@@ -202,11 +210,11 @@ details from the manuals, so check them once:
 
 * Whether the **568 plays step 1 on the first clock after a reset** (default setting)
   or on the reset itself. Press Play at bar 1 and listen for whether step 1 is there.
-* Confirmed: the 568 plays step 1 on the first clock after **Reset All** (default start
-  behaviour). The 568A's per-row resets stay free for musical uses.
+* Confirmed: a reset parks the 568 on step 1 silently (Reset All and the 568A row
+  resets alike), hence the home step above. The 568A's per-row resets stay free.
 * Whether the **511AC delays the end of the gate as well as the start**. If it only
   delays the start, gates get shorter by the delay, which doesn't matter at a few ms.
-* Confirmed: the 568 follows chase clocks 5 ms apart but not 2 ms. If chasing is
+* Confirmed: the 568 needs clocks about 10 ms apart (5 ms is unreliable). If chasing is
   unreliable, raise *Chase Interval* or use *Wait*.
 
 ---
@@ -236,8 +244,10 @@ with a slow CV, the 511AC and the voices. They check:
 * cycle loops (aligned and not) never double or drop a clock
 * sequencers that play step 1 on the reset, or that need a silent clock after it, are
   handled (starts, chases, loops and per-pattern resets)
-* a sequencer that misses clocks under 3 ms apart ends up one step late with 2 ms chase
-  clocks and right with the 5 ms default
+* a sequencer that misses clocks under 3 ms apart ends up one step off with 2 ms chase
+  clocks and right with longer ones
+* with a 568 that parks on step 1 after a reset, the home-step layout puts the music's
+  step 1 on every downbeat (the first included) and step 32 on the last 16th
 * random block sizes and tempo changes keep every clock to the sample
 * MIDI lanes handle advance, retrigger and note-off
 * the MIDI meter finds a simulated converter's delay and jitter (also with AC inputs,

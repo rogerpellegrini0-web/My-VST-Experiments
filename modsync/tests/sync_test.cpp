@@ -363,6 +363,8 @@ static void testAcCoupledOutputs()
     {
         Harness h;
         h.s.acCoupledOutputs = true;
+        h.s.chaseIntervalMs = 2.0;     // a long chase (13 steps) must fit in the 100 ms budget
+        h.s.resetLeadMs = 4.0;
         h.rig.outputHighpassHz = hz;
         h.rig.outLatency = 300;
         h.looping = true; h.loopStart = 3.25; h.loopEnd = 4.0;   // steps 13..15: long chase every pass
@@ -582,6 +584,48 @@ static void testResetIsFirstStep()
     }
 }
 
+static void testMoon568HomeStep()
+{
+    // The real 568: a reset parks it on step 1 silently. With the music programmed from
+    // 568 step 2 (step 1 = home step, holding musical step 32), the default start behaviour
+    // and Reset Every Pattern, musical step 1 lands on every downbeat, including the first,
+    // and musical step 32 on the last 16th.
+    section ("Moon 568 home-step layout (reset parks on step 1)");
+    Harness h;
+    h.rig.resetParksOnStep1 = true;
+    h.rig.patternLen = 32;
+    h.rig.rows = {};
+    h.rig.rows[1][1] = true;     // musical step 1  -> 568 step 2 (index 1)
+    h.rig.rows[1][0] = true;     // musical step 32 -> 568 step 1 (index 0)
+    h.s.patternSteps = 32;
+    h.s.resyncEachPattern = true;
+    h.s.resetLeadMs = 10.0;
+    h.s.chaseIntervalMs = 10.0;
+    h.init();
+    h.runSamples (4800);
+    h.play (0.0);
+    h.runSamples ((long long) (h.sps() * 32 * 3 + h.sps() * 0.5));
+    h.stopAndFlush();
+
+    // voice 1 gate opens (511AC delay after the 568 step) at musical steps 1 and 32 of each pattern
+    const double gateDelay = h.rig.ms (h.rig.gateDelayMs);
+    int downbeats = 0, lastSteps = 0, other = 0;
+    for (const auto g : h.rig.voiceGateOn[0])
+    {
+        bool matched = false;
+        for (int p = 0; p < 4 && ! matched; ++p)
+        {
+            if (std::abs ((double) g - (h.expectedHw (32 * p) + gateDelay)) <= 2) { ++downbeats; matched = true; }
+            else if (std::abs ((double) g - (h.expectedHw (32 * p + 31) + gateDelay)) <= 2) { ++lastSteps; matched = true; }
+        }
+        if (! matched) ++other;
+    }
+    std::printf ("  %d notes on downbeats, %d on the last 16th, %d elsewhere\n", downbeats, lastSteps, other);
+    CHECK (downbeats == 4, "downbeats %d (want 4: patterns 1-3 and the start of 4, the first included)", downbeats);
+    CHECK (lastSteps == 3, "last-step notes %d", lastSteps);
+    CHECK (other == 0, "%d notes in the wrong place", other);
+}
+
 static void testChaseIntervalVsSlowClockInput()
 {
     // As on the real rig: playback started a little past a step boundary, so ModSync
@@ -773,6 +817,7 @@ int main()
     testResetIsFirstStep();
     testResetNeedsExtraClock();
     testChaseIntervalVsSlowClockInput();
+    testMoon568HomeStep();
     testJitterFreeWithOddBlocksAndTempoChange();
     testLanes();
     testMidiLatencyMeter();

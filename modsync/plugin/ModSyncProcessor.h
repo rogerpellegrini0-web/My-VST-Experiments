@@ -60,6 +60,12 @@ public:
     void pollCalibration();      // message thread: analyse a finished capture (also run by a timer)
     void setParameterValue (const char* id, float value);
 
+    // Known-good settings for a Moon 568 (+ Q960) rig, found on real hardware: the 568
+    // needs ~10 ms after a reset and ~10 ms between clocks, and is reset every pattern
+    // (its step 1 is a "home" step, music starts on 568 step 2). Timing (Advance, Latency
+    // Budget) and calibration settings are left alone.
+    void applyMoon568Preset();
+
     // ---- status (any thread) ----
     bool   isPlaying() const noexcept { return playingNow.load(); }
     bool   isWaitingForPattern() const noexcept { return waiting.load(); }

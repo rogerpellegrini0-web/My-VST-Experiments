@@ -55,6 +55,9 @@ ModSyncEditor::ModSyncEditor (ModSyncProcessor& p)
         shownMidiState = -1;
     };
     addAndMakeVisible (midiButton);
+    presetButton.setTooltip ("1/16, pattern 32, Reset then clock plays step 1, Reset Lead 10 ms, Chase Interval 10 ms, Reset Every Pattern on");
+    presetButton.onClick = [this] { proc.applyMoon568Preset(); };
+    addAndMakeVisible (presetButton);
     applyButton.onClick = [this] { proc.applyCalibration(); refreshCalibration(); };
     addAndMakeVisible (calibrateButton);
     addAndMakeVisible (applyButton);
@@ -171,6 +174,7 @@ void ModSyncEditor::layoutGroup (Group& g, juce::Rectangle<int> area)
 
 void ModSyncEditor::resized()
 {
+    presetButton.setBounds (getWidth() - 12 - 150, 8, 150, 24);
     auto area = getLocalBounds().reduced (12).withTrimmedTop (32);
     statusLabel.setBounds (area.removeFromBottom (22));
     area.removeFromBottom (6);

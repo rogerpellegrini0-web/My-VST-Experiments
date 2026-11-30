@@ -60,8 +60,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout ModSyncProcessor::createLayo
            juce::StringArray { "Reset, then clock plays step 1", "Reset plays step 1", "Reset, one silent clock, then step 1" }, 0));
     l.add (std::make_unique<juce::AudioParameterChoice> (id ("chase"), "Mid-pattern Start",
            juce::StringArray { "Wait for pattern start", "Chase (fast clocks)" }, 1));
-    l.add (std::make_unique<APF> (id ("resetLead"),     "Reset Lead",     range (0.5f, 20.0f, 0.1f), 4.0f, msAttr (1)));
-    l.add (std::make_unique<APF> (id ("chaseInterval"), "Chase Interval", range (0.5f, 20.0f, 0.1f), 5.0f, msAttr (1)));
+    l.add (std::make_unique<APF> (id ("resetLead"),     "Reset Lead",     range (0.5f, 30.0f, 0.1f), 10.0f, msAttr (1)));
+    l.add (std::make_unique<APF> (id ("chaseInterval"), "Chase Interval", range (0.5f, 30.0f, 0.1f), 10.0f, msAttr (1)));
     l.add (std::make_unique<juce::AudioParameterBool>   (id ("resync"),      "Reset Every Pattern", false));
     l.add (std::make_unique<juce::AudioParameterBool>   (id ("resetOnStop"), "Reset On Stop", false));
 
@@ -315,6 +315,18 @@ void ModSyncProcessor::setParameterValue (const char* id, float value)
         p->setValueNotifyingHost (p->convertTo0to1 (value));
         p->endChangeGesture();
     }
+}
+
+void ModSyncProcessor::applyMoon568Preset()
+{
+    setParameterValue ("resolution", 2.0f);     // 1/16
+    setParameterValue ("patternSteps", 32.0f);
+    setParameterValue ("startMode", 0.0f);      // Reset, then clock plays step 1
+    setParameterValue ("chase", 1.0f);          // Chase (falls back to waiting when it can't)
+    setParameterValue ("resetLead", 10.0f);
+    setParameterValue ("chaseInterval", 10.0f);
+    setParameterValue ("resync", 1.0f);         // Reset Every Pattern
+    setParameterValue ("resetOnStop", 0.0f);
 }
 
 void ModSyncProcessor::applyCalibration()

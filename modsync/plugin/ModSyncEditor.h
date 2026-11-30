@@ -54,6 +54,7 @@ private:
     std::vector<Group> groups;
     Group calGroup;
 
+    juce::TextButton presetButton { "Moon 568 preset" };
     juce::TextButton calibrateButton { "Calibrate" }, applyButton { "Apply" }, midiButton { "Measure MIDI" };
     void refreshMidi();
     bool showingMidi = false;
