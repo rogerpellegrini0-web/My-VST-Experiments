@@ -50,6 +50,7 @@ struct CalibrationResult
 {
     int  pulsesSent = 0;
     Stat ref, voice, cvSettle, cvStart, gate, margin;
+    Stat cvSettle5, margin5;            // the same, for "within 5 %" instead of 2 %
 
     bool   advanceValid = false;
     double suggestedAdvanceMs = 0.0;    // set the plugin's Advance (or Lane Advance) to this
@@ -61,7 +62,8 @@ struct CalibrationResult
     double inputHighpassHz2 = 0.0;
 
     bool   marginValid = false;
-    double suggestedExtraGateDelayMs = 0.0;   // add this to the 511AC delay
+    double suggestedExtraGateDelayMs = 0.0;   // add this to the 511AC delay (CV within 2 %)
+    double suggestedExtraGateDelay5Ms = 0.0;  // the same for "within 5 %"
 };
 
 class Calibrator
@@ -93,8 +95,9 @@ public:
     // `span` samples rather than the level, so the slow undershoot after an earlier gate
     // is not mistaken for a new one.
     static bool findEdge (const float* x, int64_t length, int64_t at, int pre, int window, int span, double& edge);
+    // settled: within 2 % of the step; settled5 (optional): within 5 %.
     static bool findSettle (const float* x, int64_t length, int64_t at, int pre, int window, double sampleRate,
-                            double& changeStart, double& settled);
+                            double& changeStart, double& settled, double* settled5 = nullptr);
 
     // AC-coupled inputs: find the CV steps, fit a one- or two-stage high-pass that explains
     // the whole capture, and invert it (see Calibrator.cpp).

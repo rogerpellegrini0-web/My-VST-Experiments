@@ -67,7 +67,7 @@ ModSyncEditor::ModSyncEditor (ModSyncProcessor& p)
     statusLabel.setColour (juce::Label::textColourId, dim);
     addAndMakeVisible (statusLabel);
 
-    setSize (900, 880);
+    setSize (900, 980);
     refreshCalibration();                       // also labels the buttons
     showingMidi = proc.midiWasLastActivity();
     if (showingMidi)
@@ -351,13 +351,28 @@ void ModSyncEditor::refreshCalibration()
                   << (r.inputHighpassHz2 > 0.0 ? " + " + juce::String (r.inputHighpassHz2, 2) + " Hz" : juce::String())
                   << "\n";
             t << "\n";
+            if (r.ref.count >= 3 && (r.gate.count > 0 || r.cvSettle.count > 0))
+            {
+                // The same events, measured from the moment the clock reaches the modular.
+                t << "After the clock (loopback removed):\n";
+                if (r.gate.count > 0)
+                    t << "  gate delay (568 + 511AC)   " << ms (r.gate.median - r.ref.median) << "\n";
+                if (r.cvSettle.count > 0)
+                    t << "  Q960 CV within 5 %         " << ms (r.cvSettle5.median - r.ref.median) << "\n"
+                      << "  Q960 CV within 2 %         " << ms (r.cvSettle.median - r.ref.median) << "\n";
+                t << "\n";
+            }
             if (r.marginValid)
             {
-                t << "Q960 CV -> gate margin: worst " << ms (r.margin.min) << ", typical " << ms (r.margin.median) << "\n";
+                t << "Q960 CV -> gate margin (worst):\n"
+                  << "  to within 5 %: " << ms (r.margin5.min) << "\n"
+                  << "  to within 2 %: " << ms (r.margin.min) << "\n";
                 if (r.suggestedExtraGateDelayMs > 0.0)
                     t << "=> Gate opens while the CV is still moving.\n"
-                         "   Turn the 511AC delay up by " << ms (r.suggestedExtraGateDelayMs) << ",\n"
-                         "   then calibrate again (the advance changes too).\n";
+                         "   Turn the 511AC delay up by about " << ms (r.suggestedExtraGateDelay5Ms) << " (5 %)\n"
+                         "   to " << ms (r.suggestedExtraGateDelayMs) << " (2 %), then calibrate again.\n"
+                         "   2 % of an octave is about 24 cents, 5 % about 60 cents:\n"
+                         "   trust your ears for where the slide stops.\n";
                 else
                     t << "=> OK: the CV has settled before every gate.\n";
             }

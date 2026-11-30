@@ -274,6 +274,10 @@ static void testMargin()
         if (delay < 2.0)
         {
             CHECK (r.margin.min < 0.0, "expected the gate to open while the CV still moves");
+            // exponential slew (tau 1.5 ms): 5 % is reached ln(50/20) * tau = 1.37 ms before 2 %
+            const double d = r.cvSettle.median - r.cvSettle5.median;
+            CHECK (d > 1.0 && d < 1.8, "5 %% vs 2 %% settle difference %.2f ms", d);
+            CHECK (r.suggestedExtraGateDelay5Ms < r.suggestedExtraGateDelayMs, "5 %% advice should be smaller");
             // following the advice must give at least the target margin
             const double fixed = r.margin.min + r.suggestedExtraGateDelayMs;
             CHECK (std::abs (fixed - c.targetMarginMs) < 0.05, "after fix %.3f", fixed);

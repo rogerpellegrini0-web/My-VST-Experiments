@@ -203,7 +203,7 @@ namespace
 }
 
 bool Calibrator::findSettle (const float* x, int64_t length, int64_t at, int pre, int window, double sampleRate,
-                             double& changeStart, double& settled)
+                             double& changeStart, double& settled, double* settled5)
 {
     // The Q960 moves within a few ms; anything the input path adds (AC coupling, a DC
     // filter, leftovers of an imperfect high-pass correction) drifts over tens to hundreds
@@ -250,14 +250,20 @@ bool Calibrator::findSettle (const float* x, int64_t length, int64_t at, int pre
     for (int64_t i = preB; i <= tc; ++i)
         if (std::abs (x[i] - before.at (i)) > std::max (0.05 * step, 1.5 * noise)) { s = i; break; }
 
-    const double tol = std::max (0.02 * step, 1.5 * std::max (noise, tailNoise));
-    int64_t last = s;
+    const double floorTol = 1.5 * std::max (noise, tailNoise);
+    const double tol = std::max (0.02 * step, floorTol), tol5 = std::max (0.05 * step, floorTol);
+    int64_t last = s, last5 = s;
     for (int64_t i = s; i < tc + tailA; ++i)
-        if (std::abs (x[i] - after.at (i)) > tol)
-            last = i;
+    {
+        const double dev = std::abs (x[i] - after.at (i));
+        if (dev > tol)  last = i;
+        if (dev > tol5) last5 = i;
+    }
 
     changeStart = (double) (s - at);
     settled = (double) (last + 1 - at);
+    if (settled5 != nullptr)
+        *settled5 = (double) (last5 + 1 - at);
     return true;
 }
 
@@ -474,7 +480,7 @@ void Calibrator::analyse()
     const double toMs = 1000.0 / sr;
     const int n = sent.load();
 
-    std::vector<double> ref, voice, cvS, cvSettle, gate, margin;
+    std::vector<double> ref, voice, cvS, cvSettle, cvSettle5, gate, margin, margin5;
 
     // The CV return: undo the input's high-pass (AC coupling, converter DC filter) first.
     std::vector<float> restored;
@@ -495,12 +501,13 @@ void Calibrator::analyse()
         double o = 0.0, cs = 0.0, ce = 0.0, g = 0.0;
         if (findOnset (capture[kInRef].data(), recorded, at, pre, win, o))   ref.push_back (o * toMs);
         if (findOnset (capture[kInVoice].data(), recorded, at, pre, win, o)) voice.push_back (o * toMs);
-        bool hasCv = findSettle (cvSignal, recorded, at, pre, win, sr, cs, ce);
+        double ce5 = 0.0;
+        bool hasCv = findSettle (cvSignal, recorded, at, pre, win, sr, cs, ce, &ce5);
         const int span = std::max (2, (int) std::llround (0.25e-3 * sr));
         const bool hasGate = findEdge (capture[kInGate].data(), recorded, at, pre, win, span, g);
-        if (hasCv)   { cvS.push_back (cs * toMs); cvSettle.push_back (ce * toMs); }
+        if (hasCv)   { cvS.push_back (cs * toMs); cvSettle.push_back (ce * toMs); cvSettle5.push_back (ce5 * toMs); }
         if (hasGate) gate.push_back (g * toMs);
-        if (hasCv && hasGate) margin.push_back ((g - ce) * toMs);
+        if (hasCv && hasGate) { margin.push_back ((g - ce) * toMs); margin5.push_back ((g - ce5) * toMs); }
     }
 
     CalibrationResult r;
@@ -513,6 +520,8 @@ void Calibrator::analyse()
     r.cvSettle = makeStat (cvSettle);
     r.gate     = makeStat (gate);
     r.margin   = makeStat (margin);
+    r.cvSettle5 = makeStat (cvSettle5);
+    r.margin5   = makeStat (margin5);
 
     const bool hasRef   = r.ref.count >= 3;
     const bool hasVoice = r.voice.count >= 3;
@@ -539,6 +548,7 @@ void Calibrator::analyse()
     {
         r.marginValid = true;
         r.suggestedExtraGateDelayMs = std::max (0.0, cfg.targetMarginMs - r.margin.min);
+        r.suggestedExtraGateDelay5Ms = std::max (0.0, cfg.targetMarginMs - r.margin5.min);
     }
 
     res = r;
