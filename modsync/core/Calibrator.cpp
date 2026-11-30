@@ -432,6 +432,14 @@ void Calibrator::analyse()
         r.marginValid = true;
         r.suggestedExtraGateDelayCoarseMs = std::max (0.0, cfg.targetMarginMs - r.marginCoarse.min);
         r.suggestedExtraGateDelayFineMs   = std::max (0.0, cfg.targetMarginMs - r.marginFine.min);
+
+        // What matters is how far off each note is when its gate opens. A note that settles
+        // just outside the fine tolerance (or wobbles around it) can have a very late
+        // "within 5 cents" time and so a huge negative margin while being, say, 6 cents
+        // off at the gate: inaudible. Don't ask for more delay in that case.
+        r.inTuneAtGate = r.errorAtGate.count > 0 && r.errorAtGate.max <= 1.5 * cfg.fineCents;
+        if (r.inTuneAtGate)
+            r.suggestedExtraGateDelayCoarseMs = r.suggestedExtraGateDelayFineMs = 0.0;
     }
 
     res = r;

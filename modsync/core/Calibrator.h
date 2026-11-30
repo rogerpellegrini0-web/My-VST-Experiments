@@ -76,6 +76,7 @@ struct CalibrationResult
     bool   marginValid = false;
     double suggestedExtraGateDelayCoarseMs = 0.0;   // add this to the 511AC delay (coarse tolerance)
     double suggestedExtraGateDelayFineMs   = 0.0;   // the same for the fine tolerance
+    bool   inTuneAtGate = false;    // every note is within ~1.5 x fineCents when its gate opens
 };
 
 class Calibrator

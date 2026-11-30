@@ -351,6 +351,7 @@ static void testPitchMarginAdvice()
         {
             CHECK (r.marginFine.min > c.targetMarginMs && r.errorAtGate.max < 5.0, "12 ms should be fine (error %.1f c)", r.errorAtGate.max);
             CHECK (r.suggestedExtraGateDelayFineMs == 0.0, "no advice expected");
+            CHECK (r.inTuneAtGate, "should report in tune at the gate");
         }
     }
 }

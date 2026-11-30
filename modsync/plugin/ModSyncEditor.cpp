@@ -388,7 +388,12 @@ void ModSyncEditor::refreshCalibration()
                   << juce::roundToInt (r.errorAtGate.median) << " typical\n"
                   << "Gate margin (worst): " << ms (r.marginCoarse.min) << " to " << juce::String (juce::roundToInt (r.coarseCents)) << " c, "
                   << ms (r.marginFine.min) << " to " << juce::String (juce::roundToInt (r.fineCents)) << " c\n";
-                if (r.suggestedExtraGateDelayFineMs > 0.0)
+                if (r.inTuneAtGate)
+                {
+                    t << "=> OK: every note is within " << juce::roundToInt (r.errorAtGate.max)
+                      << " cents of its pitch when its gate opens.\n";
+                }
+                else if (r.suggestedExtraGateDelayFineMs > 0.0)
                 {
                     t << "=> The gate opens before the note is in tune.\n";
                     if (r.suggestedExtraGateDelayCoarseMs > 0.0)

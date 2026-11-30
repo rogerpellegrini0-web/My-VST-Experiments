@@ -180,7 +180,7 @@ footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 3
 
 <nav class="toc" aria-label="Contents">
   <div class="brand">MODSYNC</div>
-  <div class="sub">User manual · v2.1</div>
+  <div class="sub">User manual · v2.2</div>
   <ol>
     <li><a href="#overview">1 · Overview</a></li>
     <li><a href="#need">2 · What you need</a></li>
@@ -945,7 +945,8 @@ footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 3
         the <b>gate delay</b> (568 + 511AC, use this as the 511AC's real scale) and when the <b>pitch is within 20 cents and within 5 cents</b> of the new note.</td><td>—</td></tr>
     <tr><td><b>VCO seen</b></td><td>The range of pitches found on Return B left, and how many of the 24 steps gave a usable pitch step.
         It warns when the VCO is too low.</td><td>lowest ≥ 800 Hz; most steps measured</td></tr>
-    <tr><td><b>At the gate</b></td><td>How many cents the note is still off its new pitch when the gate opens: worst and typical over all steps.</td><td>5 cents or less</td></tr>
+    <tr><td><b>At the gate</b></td><td>How many cents the note is still off its new pitch when the gate opens: worst and typical over all steps.</td><td>5 cents or less. When every note is within about 7 cents at its gate, the report says OK and asks for no more delay,
+        even if one note's 5-cent time is late (a note hovering at the edge of the tolerance).</td></tr>
     <tr><td><b>Gate margin</b></td><td>gate opens − the moment the pitch is within 20 cents and within 5 cents (worst case). 5 cents is below what anyone hears;
         20 cents is a faint slide. The advice gives the extra 511AC delay for each; the right setting is where you stop hearing a slide.</td><td>≥ Target Pitch Margin</td></tr>
   </table></div>
@@ -1341,7 +1342,7 @@ Extra 511AC delay              = max(0, Target Pitch Margin − worst margin)</d
   </ul>
 </section>
 
-<footer>ModSync user manual · v2.1 · Built for a Moon Modular / Synthesizers.com rig with Cubase and an original silver UAD Apollo.</footer>
+<footer>ModSync user manual · v2.2 · Built for a Moon Modular / Synthesizers.com rig with Cubase and an original silver UAD Apollo.</footer>
 </div>
 </main>
 </div>
