@@ -45,7 +45,10 @@ constexpr int kNumLanes = 4;
 enum class StartMode
 {
     ResetThenClock,     // reset arms step 1; the first clock plays step 1 (most sequencers)
-    ResetIsFirstStep    // reset jumps onto step 1 itself; the next clock goes to step 2
+    ResetIsFirstStep,   // reset jumps onto step 1 itself; the next clock goes to step 2
+    ResetThenExtraClock // after a reset the first clock is silent and the second plays step 1
+                        // (seen on a Moon 568 via Reset All): one extra clock is sent just
+                        // before the downbeat
 };
 
 enum class ChaseMode

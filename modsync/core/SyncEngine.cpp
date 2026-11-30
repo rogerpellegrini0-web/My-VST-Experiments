@@ -187,22 +187,23 @@ void SyncEngine::startAt (int sampleOffset, double ppq)
     const int64_t first = (int64_t) std::ceil (ppq * spb - 1e-6);
     lastStep = first - 1;
     const int phase = phaseOf (first);
-    const bool rtc = cfg.startMode == StartMode::ResetThenClock;
+    const bool ris = cfg.startMode == StartMode::ResetIsFirstStep;
+    const int extra = cfg.startMode == StartMode::ResetThenExtraClock ? 1 : 0;
 
     running = false;
     pendingStart = true;
     waitingForPattern = false;
-    chaseCount = 0;
+    chaseCount = extra;
     suppressStartClock = false;
     startStep = first;
 
     if (phase == 0)
     {
-        suppressStartClock = ! rtc;     // for "reset is step 1" the reset plays the step
+        suppressStartClock = ris;       // for "reset is step 1" the reset plays the step
     }
     else
     {
-        const int needed = rtc ? phase : phase - 1;
+        const int needed = ris ? phase - 1 : phase + extra;
         const int lookBack = ms (cfg.resetLeadMs) + needed * std::max (1, ms (cfg.chaseIntervalMs)) + 1;
         if (cfg.chase == ChaseMode::Burst && lookBack <= delayFor (kClock))
         {
@@ -212,7 +213,8 @@ void SyncEngine::startAt (int sampleOffset, double ppq)
         {
             startStep = first + (cfg.patternSteps - phase);
             waitingForPattern = true;
-            suppressStartClock = ! rtc;
+            suppressStartClock = ris;
+            chaseCount = extra;
         }
     }
 
@@ -253,8 +255,9 @@ void SyncEngine::onStep (int64_t step, int sampleOffset)
     // The reset must be over before the clock that follows it: many sequencers ignore
     // clocks while reset is held high.
     const int resetWidth = std::max (1, std::min (pulseWidth(), lead / 2));
-    const bool rtc = cfg.startMode == StartMode::ResetThenClock;
     const int phase = phaseOf (step);
+    const int ci = std::max (2, ms (cfg.chaseIntervalMs));
+    const int chaseWidth = std::max (1, std::min (pulseWidth(), cfg.acCoupledOutputs ? ci / 4 : ci / 2));
 
     auto clock = [&] (int64_t when, int width) { push (kClock, EvType::Pulse, when, width); };
     auto bar   = [&] { if (phase == 0) push (kBar, EvType::Pulse, outBase + sampleOffset + delayFor (kBar), pulseWidth()); };
@@ -273,8 +276,6 @@ void SyncEngine::onStep (int64_t step, int sampleOffset)
         }
         else
         {
-            const int ci = std::max (2, ms (cfg.chaseIntervalMs));
-            const int chaseWidth = std::max (1, std::min (pulseWidth(), cfg.acCoupledOutputs ? ci / 4 : ci / 2));
             push (kReset, EvType::Pulse, tClock - (int64_t) chaseCount * ci - lead, resetWidth);
             for (int j = 0; j < chaseCount; ++j)
                 clock (tClock - (int64_t) (chaseCount - j) * ci, chaseWidth);
@@ -293,14 +294,20 @@ void SyncEngine::onStep (int64_t step, int sampleOffset)
 
     if (phase == 0 && cfg.resyncEachPattern)
     {
-        if (rtc)
+        switch (cfg.startMode)
         {
-            push (kReset, EvType::Pulse, tClock - lead, resetWidth);
-            clock (tClock, pulseWidth());
-        }
-        else
-        {
-            push (kReset, EvType::Pulse, tClock, pulseWidth());
+            case StartMode::ResetThenClock:
+                push (kReset, EvType::Pulse, tClock - lead, resetWidth);
+                clock (tClock, pulseWidth());
+                break;
+            case StartMode::ResetIsFirstStep:
+                push (kReset, EvType::Pulse, tClock, pulseWidth());
+                break;
+            case StartMode::ResetThenExtraClock:
+                push (kReset, EvType::Pulse, tClock - ci - lead, resetWidth);
+                clock (tClock - ci, chaseWidth);      // the silent clock the sequencer needs
+                clock (tClock, pulseWidth());
+                break;
         }
     }
     else

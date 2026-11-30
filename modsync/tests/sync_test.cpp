@@ -582,6 +582,73 @@ static void testResetIsFirstStep()
     }
 }
 
+static void testResetNeedsExtraClock()
+{
+    section ("sequencer that needs one silent clock after reset (Moon 568 via Reset All)");
+    {
+        // The bug as seen on the real rig: with the default start mode, everything is one step late.
+        Harness h;
+        h.rig.extraClockAfterReset = true;
+        h.init();
+        h.runSamples (4800);
+        h.play (0.0);
+        h.runSamples ((long long) (h.sps() * 4.5));
+        h.stopAndFlush();
+        CHECK (! h.rig.clocks.empty() && h.rig.clocks[0].index == 0 && std::abs (h.rig.clocks[0].hw - h.expectedHw (1)) <= 1,
+               "expected the default mode to play step 1 one step late on this sequencer");
+    }
+    for (int scenario = 0; scenario < 4; ++scenario)
+    {
+        Harness h;
+        h.rig.extraClockAfterReset = true;
+        h.s.startMode = StartMode::ResetThenExtraClock;
+        if (scenario == 2) { h.looping = true; h.loopStart = 0.0; h.loopEnd = 4.0; }
+        if (scenario == 3) h.s.resyncEachPattern = true;
+        h.init();
+        h.runSamples (4800);
+        const double from = scenario == 1 ? 1.25 : 0.0;    // 1: start mid-pattern (step 6), chase
+        h.play (from);
+        h.runSamples ((long long) (h.sps() * (scenario >= 2 ? 16 * 3 + 0.5 : 14.5)));
+        h.stopAndFlush();
+        const long long firstStep = scenario == 1 ? 5 : 0;
+        int onTime = 0, wrong = 0;
+        for (const auto& c : h.rig.clocks)
+            for (long long k = firstStep; k < firstStep + 60; ++k)
+                if (std::abs (c.hw - h.expectedHw (k % (scenario == 2 ? 16 : 1000))) <= 1 || (scenario != 2 && std::abs (c.hw - h.expectedHw (k)) <= 1))
+                {
+                    ++onTime;
+                    if (c.index != (int) (k % 16)) ++wrong;
+                    break;
+                }
+        std::printf ("  scenario %d: %zu clocks played, %d on the grid, %d on the wrong step\n", scenario, h.rig.clocks.size(), onTime, wrong);
+        CHECK (! h.rig.clocks.empty(), "nothing played");
+        if (! h.rig.clocks.empty())
+        {
+            const auto& c0 = h.rig.clocks[0];
+            if (scenario == 1)
+                CHECK (c0.index == 0, "chase starts from step 1, got %d", c0.index);
+            else
+                CHECK (c0.index == 0 && std::abs (c0.hw - h.expectedHw (0)) <= 1, "step 1 must play on the downbeat (index %d, %.1f samples off)",
+                       c0.index, c0.hw - h.expectedHw (0));
+        }
+        CHECK (wrong == 0, "%d steps played on the wrong grid position", wrong);
+        CHECK (onTime >= 14, "only %d steps on the grid", onTime);
+        if (scenario >= 2)
+        {
+            // every pass and every pattern: steps 1..16 in order, evenly spaced, across the
+            // loop jumps / resets (the silent clock must never show up as a played step)
+            CHECK (h.rig.clocks.size() == 49, "clocks %zu", h.rig.clocks.size());
+            for (size_t i = 0; i < h.rig.clocks.size(); ++i)
+            {
+                CHECK (h.rig.clocks[i].index == (int) (i % 16), "scenario %d clock %zu index %d", scenario, i, h.rig.clocks[i].index);
+                if (i > 0)
+                    CHECK (std::abs ((double) (h.rig.clocks[i].hw - h.rig.clocks[i - 1].hw) - h.sps()) <= 1.0,
+                           "scenario %d interval %zu", scenario, i);
+            }
+        }
+    }
+}
+
 static void testJitterFreeWithOddBlocksAndTempoChange()
 {
     section ("random block sizes and a tempo change: every clock sample-accurate");
@@ -674,6 +741,7 @@ int main()
     testCycleLoop();
     testAcCoupledOutputs();
     testResetIsFirstStep();
+    testResetNeedsExtraClock();
     testJitterFreeWithOddBlocksAndTempoChange();
     testLanes();
     testMidiLatencyMeter();

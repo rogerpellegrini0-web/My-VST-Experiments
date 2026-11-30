@@ -57,7 +57,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout ModSyncProcessor::createLayo
     l.add (std::make_unique<juce::AudioParameterChoice> (id ("resolution"), "Clock Resolution", resolutionNames, 2));
     l.add (std::make_unique<juce::AudioParameterInt>    (id ("patternSteps"), "Pattern Length", 1, 128, 16));
     l.add (std::make_unique<juce::AudioParameterChoice> (id ("startMode"), "Start Behaviour",
-           juce::StringArray { "Reset, then clock plays step 1", "Reset plays step 1" }, 0));
+           juce::StringArray { "Reset, then clock plays step 1", "Reset plays step 1", "Reset, one silent clock, then step 1" }, 0));
     l.add (std::make_unique<juce::AudioParameterChoice> (id ("chase"), "Mid-pattern Start",
            juce::StringArray { "Wait for pattern start", "Chase (fast clocks)" }, 1));
     l.add (std::make_unique<APF> (id ("resetLead"),     "Reset Lead",     range (0.5f, 20.0f, 0.1f), 4.0f, msAttr (1)));
@@ -140,7 +140,10 @@ Settings ModSyncProcessor::readSettings() const
     s.laneAdvanceMs     = v ("laneAdvance");
     s.stepsPerBeat      = resolutionSteps[juce::jlimit (0, 5, (int) v ("resolution"))];
     s.patternSteps      = (int) v ("patternSteps");
-    s.startMode         = (int) v ("startMode") == 0 ? StartMode::ResetThenClock : StartMode::ResetIsFirstStep;
+    {
+        const int sm = (int) v ("startMode");
+        s.startMode = sm == 1 ? StartMode::ResetIsFirstStep : sm == 2 ? StartMode::ResetThenExtraClock : StartMode::ResetThenClock;
+    }
     s.chase             = (int) v ("chase") == 0 ? ChaseMode::WaitForPattern : ChaseMode::Burst;
     s.resetLeadMs       = v ("resetLead");
     s.chaseIntervalMs   = v ("chaseInterval");

@@ -36,6 +36,7 @@ struct Rig
     int    outLatency = 300;          // samples, interface output (DAC + driver)
     int    inLatency  = 260;          // samples, interface input
     bool   resetIsFirstStep = false;  // 568 start behaviour
+    bool   extraClockAfterReset = false;  // first clock after a reset is silent (real 568 via Reset All)
     int    respond568 = 20;           // samples from clock edge to row gates
     int    patternLen = 16;
     double gateMs = 40.0;             // 568 row gate length
@@ -125,7 +126,7 @@ struct Rig
                 pendingSteps.push_back ({ hw + respond568, 0 });
             }
             else
-                index = -1;
+                index = extraClockAfterReset ? -2 : -1;
             // Reset is multed to the Q960's stage 9 (Stop) trigger input: rows at 0 V,
             // and the next shift goes to stage 1.
             stage = kStop;
@@ -133,8 +134,9 @@ struct Rig
         resetHigh = r;
         if (c && ! lastClock && ! resetHigh)
         {
-            index = (index + 1) % patternLen;
-            pendingSteps.push_back ({ hw + respond568, index });
+            index = index < 0 ? index + 1 : (index + 1) % patternLen;
+            if (index >= 0)
+                pendingSteps.push_back ({ hw + respond568, index });
         }
         lastClock = c;
         lastReset = r;
