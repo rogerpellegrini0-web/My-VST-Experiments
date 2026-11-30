@@ -278,6 +278,21 @@ static void testMargin()
             const double d = r.cvSettle.median - r.cvSettle5.median;
             CHECK (d > 1.0 && d < 1.8, "5 %% vs 2 %% settle difference %.2f ms", d);
             CHECK (r.suggestedExtraGateDelay5Ms < r.suggestedExtraGateDelayMs, "5 %% advice should be smaller");
+
+            // The curves for the graph: one per transition, 0 before and 1 after, and they
+            // enter the 2 % band at the reported settle time.
+            CHECK ((int) r.cvCurves.size() == r.cvSettle.count, "curves %zu vs %d", r.cvCurves.size(), r.cvSettle.count);
+            if (! r.cvCurves.empty())
+            {
+                const auto& cv = r.cvCurves[r.cvCurves.size() / 2];
+                const size_t settleIdx = (size_t) (r.cvSettle.median / r.curveStepMs);
+                const size_t startIdx  = (size_t) (r.cvStart.median / r.curveStepMs);
+                CHECK (startIdx > 2 && std::abs (cv[startIdx - 2]) < 0.05f, "curve before the step %.3f", startIdx > 2 ? cv[startIdx - 2] : -1.0f);
+                CHECK (settleIdx + 4 < cv.size() && std::abs (cv[settleIdx + 4] - 1.0f) < 0.02f, "curve after settling %.3f",
+                       settleIdx + 4 < cv.size() ? cv[settleIdx + 4] : -1.0f);
+                const size_t midIdx = (startIdx + settleIdx) / 2;
+                CHECK (cv[midIdx] > 0.3f && cv[midIdx] < 1.0f, "curve mid-transition %.3f", cv[midIdx]);
+            }
             // following the advice must give at least the target margin
             const double fixed = r.margin.min + r.suggestedExtraGateDelayMs;
             CHECK (std::abs (fixed - c.targetMarginMs) < 0.05, "after fix %.3f", fixed);

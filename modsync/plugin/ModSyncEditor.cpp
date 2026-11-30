@@ -7,6 +7,10 @@ namespace
     const juce::Colour accent { 0xff6cc3a0 };
     const juce::Colour text   { 0xffe6e6e6 };
     const juce::Colour dim    { 0xff9aa0a8 };
+    const juce::Colour cvColour   { 0xff6ea4f5 };
+    const juce::Colour gateColour { 0xff5fcf8a };
+    const juce::Colour warnColour { 0xfff0a04b };
+    const juce::Colour badColour  { 0xffef6b75 };
     constexpr int rowH = 24;
     constexpr int titleH = 26;
 }
@@ -63,6 +67,7 @@ ModSyncEditor::ModSyncEditor (ModSyncProcessor& p)
     resultText.setColour (juce::TextEditor::textColourId, text);
     resultText.setColour (juce::TextEditor::outlineColourId, panel.brighter (0.2f));
     addAndMakeVisible (resultText);
+    addAndMakeVisible (cvGraph);
 
     statusLabel.setColour (juce::Label::textColourId, dim);
     addAndMakeVisible (statusLabel);
@@ -182,6 +187,10 @@ void ModSyncEditor::resized()
         column.removeFromTop (10);
     }
 
+    // The Q960 graph fills what is left of the left column.
+    cvGraph.setVisible (left.getHeight() > 140);
+    cvGraph.setBounds (left);
+
     layoutGroup (calGroup, area);
     auto r = area.reduced (10, 0).withTrimmedTop (heightFor (calGroup));
     auto buttons = r.removeFromTop (28);
@@ -289,6 +298,7 @@ void ModSyncEditor::refreshCalibration()
     calibrateButton.setButtonText (state == State::Running ? "Cancel" : "Calibrate");
 
     const auto& r = proc.calibrationResult();
+    cvGraph.setResult (state == State::Done ? &r : nullptr);
     applyButton.setEnabled (state == State::Done && r.advanceValid);
     applyButton.setButtonText (proc.calibratedLane() ? "Apply Lane Advance" : "Apply Advance");
 
@@ -383,4 +393,159 @@ void ModSyncEditor::refreshCalibration()
             break;
     }
     resultText.setText (t, juce::dontSendNotification);
+}
+
+// =======================================================================================
+void CvSettleGraph::setResult (const modsync::CalibrationResult* r)
+{
+    const bool newValid = r != nullptr && ! r->cvCurves.empty() && r->ref.count >= 3;
+    if (! newValid)
+    {
+        if (valid || ! curves.empty()) { valid = false; curves.clear(); repaint(); }
+        return;
+    }
+    valid = true;
+    curves = r->cvCurves;
+    stepMs = r->curveStepMs;
+    refMs = r->ref.median;
+    startMs = r->cvStart.median - refMs;
+    settle5Ms = r->cvSettle5.median - refMs;
+    settle2Ms = r->cvSettle.median - refMs;
+    hasGate = r->gate.count > 0;
+    gateMs = hasGate ? r->gate.median - refMs : 0.0;
+    repaint();
+}
+
+void CvSettleGraph::paint (juce::Graphics& g)
+{
+    auto b = getLocalBounds().toFloat();
+    g.setColour (panel);
+    g.fillRoundedRectangle (b, 6.0f);
+    g.setColour (accent);
+    g.setFont (juce::FontOptions (12.5f, juce::Font::bold));
+    g.drawText ("Q960 CV STEP (NORMALISED)", b.withHeight (22.0f).withTrimmedLeft (10.0f).translated (0, 4), juce::Justification::centredLeft);
+
+    auto plot = b.reduced (10.0f).withTrimmedTop (22.0f).withTrimmedLeft (30.0f).withTrimmedBottom (34.0f);
+    if (! valid)
+    {
+        g.setColour (dim);
+        g.setFont (juce::FontOptions (13.0f));
+        g.drawFittedText ("Calibrate with Return B patched (Q960 CV + 511AC gate)\nto see how the Q960 CV settles before the gate opens.",
+                          plot.toNearestInt(), juce::Justification::centred, 3);
+        return;
+    }
+
+    // ranges
+    const double lengthMs = (double) curves.front().size() * stepMs - refMs;
+    double t0 = std::floor (std::min (startMs, hasGate ? gateMs : startMs) - 3.0);
+    double t1 = std::ceil (std::max (settle2Ms, hasGate ? gateMs : settle2Ms) + 8.0);
+    t1 = std::min (std::max (t1, t0 + 15.0), lengthMs);
+    const float y0 = -0.15f, y1 = 1.2f;
+    auto X = [&] (double t) { return plot.getX() + (float) ((t - t0) / (t1 - t0)) * plot.getWidth(); };
+    auto Y = [&] (double v) { return plot.getBottom() - (float) ((v - y0) / (y1 - y0)) * plot.getHeight(); };
+
+    // tolerance bands around the new pitch
+    g.setColour (gateColour.withAlpha (0.10f));
+    g.fillRect (juce::Rectangle<float>::leftTopRightBottom (plot.getX(), Y (1.05), plot.getRight(), Y (0.95)));
+    g.setColour (gateColour.withAlpha (0.16f));
+    g.fillRect (juce::Rectangle<float>::leftTopRightBottom (plot.getX(), Y (1.02), plot.getRight(), Y (0.98)));
+
+    // grid
+    g.setFont (juce::FontOptions (11.0f));
+    const double tick = (t1 - t0) > 40.0 ? 10.0 : 5.0;
+    for (double t = std::ceil (t0 / tick) * tick; t <= t1; t += tick)
+    {
+        g.setColour (dim.withAlpha (0.25f));
+        g.drawVerticalLine ((int) X (t), plot.getY(), plot.getBottom());
+        g.setColour (dim);
+        g.drawText (juce::String ((int) t), juce::Rectangle<float> (X (t) - 20.0f, plot.getBottom() + 2.0f, 40.0f, 14.0f), juce::Justification::centred);
+    }
+    g.drawText ("ms after the clock reaches the modular", juce::Rectangle<float> (plot.getX(), plot.getBottom() + 16.0f, plot.getWidth(), 14.0f),
+                juce::Justification::centred);
+    for (int level = 0; level <= 1; ++level)
+    {
+        const double v = (double) level;
+        g.setColour (dim.withAlpha (0.5f));
+        const float dashes[] { 3.0f, 3.0f };
+        g.drawDashedLine (juce::Line<float> (plot.getX(), Y (v), plot.getRight(), Y (v)), dashes, 2, 1.0f);
+        g.setColour (dim);
+        g.drawText (level == 0 ? "old" : "new", juce::Rectangle<float> (plot.getX() - 32.0f, Y (v) - 7.0f, 28.0f, 14.0f), juce::Justification::centredRight);
+    }
+
+    // every transition, then the median of them
+    auto pathFor = [&] (const std::vector<float>& c)
+    {
+        juce::Path p;
+        bool started = false;
+        for (size_t j = 0; j < c.size(); ++j)
+        {
+            const double t = (double) j * stepMs - refMs;
+            if (t < t0 || t > t1) continue;
+            const float v = juce::jlimit (y0, y1, c[j]);
+            if (! started) { p.startNewSubPath (X (t), Y (v)); started = true; }
+            else p.lineTo (X (t), Y (v));
+        }
+        return p;
+    };
+    g.setColour (cvColour.withAlpha (0.28f));
+    for (const auto& c : curves)
+        g.strokePath (pathFor (c), juce::PathStrokeType (1.0f));
+
+    std::vector<float> median (curves.front().size()), column;
+    for (size_t j = 0; j < median.size(); ++j)
+    {
+        column.clear();
+        for (const auto& c : curves) if (j < c.size()) column.push_back (c[j]);
+        std::nth_element (column.begin(), column.begin() + (long) column.size() / 2, column.end());
+        median[j] = column[column.size() / 2];
+    }
+    g.setColour (cvColour);
+    g.strokePath (pathFor (median), juce::PathStrokeType (2.2f));
+
+    // markers
+    struct Label { double t; juce::Colour c; juce::String text; int row; };
+    std::vector<Label> labels;
+    auto marker = [&] (double t, juce::Colour c, const juce::String& label, int row)
+    {
+        if (t < t0 || t > t1) return;
+        g.setColour (c);
+        g.drawLine (X (t), plot.getY(), X (t), plot.getBottom(), 1.5f);
+        labels.push_back ({ t, c, label, row });
+    };
+    marker (settle5Ms, warnColour, "5 % " + juce::String (settle5Ms, 1) + " ms", 0);
+    marker (settle2Ms, cvColour.brighter (0.3f), "2 % " + juce::String (settle2Ms, 1) + " ms", 1);
+    if (hasGate)
+        marker (gateMs, gateColour, "gate " + juce::String (gateMs, 1) + " ms", 2);
+
+    // Labels go on top of all lines, each on a small backing so lines don't cross them.
+    const juce::FontOptions labelFont (11.0f, juce::Font::bold);
+    g.setFont (labelFont);
+    for (const auto& l : labels)
+    {
+        const float w = juce::GlyphArrangement::getStringWidth (juce::Font (labelFont), l.text) + 8.0f;
+        float lx = X (l.t) + 4.0f;
+        if (lx + w > plot.getRight()) lx = X (l.t) - 4.0f - w;
+        const juce::Rectangle<float> box (lx, plot.getY() + 2.0f + 15.0f * (float) l.row, w, 14.0f);
+        g.setColour (panel.withAlpha (0.9f));
+        g.fillRoundedRectangle (box, 3.0f);
+        g.setColour (l.c);
+        g.drawText (l.text, box, juce::Justification::centred);
+    }
+
+    if (hasGate)
+    {
+        const double m = gateMs - settle2Ms;
+        g.setColour (m >= 0.0 ? gateColour : badColour);
+        g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+        const juce::String msg = "gate opens " + juce::String (std::abs (m), 1)
+                                 + (m >= 0.0 ? " ms after the 2 % point" : " ms before the 2 % point");
+        const juce::FontOptions f (12.0f, juce::Font::bold);
+        g.setFont (f);
+        const float w = juce::GlyphArrangement::getStringWidth (juce::Font (f), msg) + 10.0f;
+        const juce::Rectangle<float> box (plot.getRight() - w - 4.0f, plot.getBottom() - 20.0f, w, 16.0f);
+        g.setColour (panel.withAlpha (0.92f));
+        g.fillRoundedRectangle (box, 3.0f);
+        g.setColour (m >= 0.0 ? gateColour : badColour);
+        g.drawText (msg, box, juce::Justification::centred);
+    }
 }

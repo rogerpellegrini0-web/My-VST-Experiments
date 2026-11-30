@@ -52,6 +52,11 @@ struct CalibrationResult
     Stat ref, voice, cvSettle, cvStart, gate, margin;
     Stat cvSettle5, margin5;            // the same, for "within 5 %" instead of 2 %
 
+    // Every Q960 transition seen, normalised (0 = old pitch, 1 = new pitch). Point j is
+    // j * curveStepMs after the test pulse left the plugin, like the other timings.
+    std::vector<std::vector<float>> cvCurves;
+    double curveStepMs = 0.25;
+
     bool   advanceValid = false;
     double suggestedAdvanceMs = 0.0;    // set the plugin's Advance (or Lane Advance) to this
     double moduleDelayMs = 0.0;         // voice - ref: what the modular itself takes
@@ -96,8 +101,11 @@ public:
     // is not mistaken for a new one.
     static bool findEdge (const float* x, int64_t length, int64_t at, int pre, int window, int span, double& edge);
     // settled: within 2 % of the step; settled5 (optional): within 5 %.
+    // curve (optional): the transition normalised to 0 = old value, 1 = new value,
+    // from `at` to `at + window`, one point every curveStepSamples.
     static bool findSettle (const float* x, int64_t length, int64_t at, int pre, int window, double sampleRate,
-                            double& changeStart, double& settled, double* settled5 = nullptr);
+                            double& changeStart, double& settled, double* settled5 = nullptr,
+                            std::vector<float>* curve = nullptr, int curveStepSamples = 12);
 
     // AC-coupled inputs: find the CV steps, fit a one- or two-stage high-pass that explains
     // the whole capture, and invert it (see Calibrator.cpp).

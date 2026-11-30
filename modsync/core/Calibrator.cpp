@@ -203,7 +203,8 @@ namespace
 }
 
 bool Calibrator::findSettle (const float* x, int64_t length, int64_t at, int pre, int window, double sampleRate,
-                             double& changeStart, double& settled, double* settled5)
+                             double& changeStart, double& settled, double* settled5,
+                             std::vector<float>* curve, int curveStepSamples)
 {
     // The Q960 moves within a few ms; anything the input path adds (AC coupling, a DC
     // filter, leftovers of an imperfect high-pass correction) drifts over tens to hundreds
@@ -264,6 +265,16 @@ bool Calibrator::findSettle (const float* x, int64_t length, int64_t at, int pre
     settled = (double) (last + 1 - at);
     if (settled5 != nullptr)
         *settled5 = (double) (last5 + 1 - at);
+    if (curve != nullptr)
+    {
+        curve->clear();
+        const int64_t stepN = std::max (1, curveStepSamples);
+        for (int64_t i = at; i < end; i += stepN)
+        {
+            const double span = after.at (i) - before.at (i);
+            curve->push_back (std::abs (span) > 1e-12 ? (float) ((x[i] - before.at (i)) / span) : 0.0f);
+        }
+    }
     return true;
 }
 
@@ -481,6 +492,7 @@ void Calibrator::analyse()
     const int n = sent.load();
 
     std::vector<double> ref, voice, cvS, cvSettle, cvSettle5, gate, margin, margin5;
+    std::vector<std::vector<float>> curves;
 
     // The CV return: undo the input's high-pass (AC coupling, converter DC filter) first.
     std::vector<float> restored;
@@ -502,7 +514,11 @@ void Calibrator::analyse()
         if (findOnset (capture[kInRef].data(), recorded, at, pre, win, o))   ref.push_back (o * toMs);
         if (findOnset (capture[kInVoice].data(), recorded, at, pre, win, o)) voice.push_back (o * toMs);
         double ce5 = 0.0;
-        bool hasCv = findSettle (cvSignal, recorded, at, pre, win, sr, cs, ce, &ce5);
+        std::vector<float> curve;
+        const int curveStep = std::max (1, (int) std::llround (0.25e-3 * sr));
+        bool hasCv = findSettle (cvSignal, recorded, at, pre, win, sr, cs, ce, &ce5, &curve, curveStep);
+        if (hasCv)
+            curves.push_back (std::move (curve));
         const int span = std::max (2, (int) std::llround (0.25e-3 * sr));
         const bool hasGate = findEdge (capture[kInGate].data(), recorded, at, pre, win, span, g);
         if (hasCv)   { cvS.push_back (cs * toMs); cvSettle.push_back (ce * toMs); cvSettle5.push_back (ce5 * toMs); }
@@ -521,6 +537,8 @@ void Calibrator::analyse()
     r.gate     = makeStat (gate);
     r.margin   = makeStat (margin);
     r.cvSettle5 = makeStat (cvSettle5);
+    r.cvCurves = std::move (curves);
+    r.curveStepMs = 1000.0 * std::max (1, (int) std::llround (0.25e-3 * sr)) / sr;
     r.margin5   = makeStat (margin5);
 
     const bool hasRef   = r.ref.count >= 3;

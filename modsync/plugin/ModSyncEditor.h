@@ -2,6 +2,22 @@
 
 #include "ModSyncProcessor.h"
 
+// Plot of the Q960 CV transitions from the last calibration: every step normalised
+// (0 = old pitch, 1 = new pitch) against time after the clock reaches the modular, with
+// the 5 % / 2 % bands and where the CV settles and the gate opens.
+class CvSettleGraph final : public juce::Component
+{
+public:
+    void setResult (const modsync::CalibrationResult* r);   // nullptr = nothing to show
+    void paint (juce::Graphics&) override;
+
+private:
+    std::vector<std::vector<float>> curves;
+    double stepMs = 0.25, refMs = 0.0;
+    double startMs = 0.0, settle5Ms = 0.0, settle2Ms = 0.0, gateMs = 0.0;
+    bool   hasGate = false, valid = false;
+};
+
 class ModSyncEditor final : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
@@ -43,6 +59,7 @@ private:
     int shownMidiState = -1, shownMidiCount = -1;
     juce::String midiError;
     juce::TextEditor resultText;
+    CvSettleGraph cvGraph;
     juce::Label statusLabel;
     int shownState = -1;
 
