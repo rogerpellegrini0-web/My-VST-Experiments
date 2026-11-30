@@ -146,6 +146,7 @@ void SyncEngine::process (const Transport& t, const NoteEvent* notes, int numNot
     else
     {
         const double bpm = t.bpm > 1.0 ? t.bpm : 120.0;
+        currentBpm = bpm;
         const double dpps = bpm / 60.0 / sr;                 // beats per sample
         double p = t.ppq;
         const double tolerance = 0.125 / cfg.stepsPerBeat;   // an eighth of a step
@@ -216,6 +217,16 @@ void SyncEngine::startAt (int sampleOffset, double ppq)
             suppressStartClock = ris;
             chaseCount = extra;
         }
+    }
+
+    {
+        const double stepPpq = 1.0 / spb;
+        const double past = ppq - std::floor (ppq * spb + 1e-6) * stepPpq;
+        startInfo.count++;
+        startInfo.msAfterStep = std::max (0.0, past) * 60000.0 / currentBpm;
+        startInfo.step = startStep;
+        startInfo.chaseClocks = chaseCount;
+        startInfo.waiting = waitingForPattern;
     }
 
     if (! wasPlaying)

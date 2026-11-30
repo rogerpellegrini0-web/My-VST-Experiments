@@ -582,6 +582,36 @@ static void testResetIsFirstStep()
     }
 }
 
+static void testChaseIntervalVsSlowClockInput()
+{
+    // As on the real rig: playback started a little past a step boundary, so ModSync
+    // chased. A 568 that can't follow clocks 2 ms apart then ends up one step behind;
+    // with the default 5 ms spacing every step is right.
+    section ("chase clocks and a sequencer that misses clocks under 3 ms apart");
+    for (double chaseMs : { 2.0, 5.0 })
+    {
+        Harness h;
+        h.rig.minClockIntervalMs = 3.0;
+        h.s.chaseIntervalMs = chaseMs;
+        h.init();
+        h.runSamples (4800);
+        h.play (0.02);                        // just after bar 1: the next step is step 2
+        h.runSamples ((long long) (h.sps() * 8.5));
+        h.stopAndFlush();
+        const auto si = h.eng.lastStart();
+        int wrong = 0;
+        for (const auto& c : h.rig.clocks)
+            for (long long k = 1; k < 9; ++k)
+                if (std::abs (c.hw - h.expectedHw (k)) <= 1 && c.index != (int) k) ++wrong;
+        std::printf ("  chase %.0f ms: start %.1f ms after a step, %d chase clock(s), %d steps wrong\n", chaseMs, si.msAfterStep, si.chaseClocks, wrong);
+        CHECK (si.count == 1 && si.chaseClocks == 1 && std::abs (si.msAfterStep - 10.0) < 0.1, "start info");
+        if (chaseMs < 3.0)
+            CHECK (wrong > 0, "expected the bug to reproduce with 2 ms chase clocks");
+        else
+            CHECK (wrong == 0, "%d steps wrong with 5 ms chase clocks", wrong);
+    }
+}
+
 static void testResetNeedsExtraClock()
 {
     section ("sequencer that needs one silent clock after reset (Moon 568 via Reset All)");
@@ -742,6 +772,7 @@ int main()
     testAcCoupledOutputs();
     testResetIsFirstStep();
     testResetNeedsExtraClock();
+    testChaseIntervalVsSlowClockInput();
     testJitterFreeWithOddBlocksAndTempoChange();
     testLanes();
     testMidiLatencyMeter();

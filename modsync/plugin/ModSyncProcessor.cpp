@@ -61,7 +61,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout ModSyncProcessor::createLayo
     l.add (std::make_unique<juce::AudioParameterChoice> (id ("chase"), "Mid-pattern Start",
            juce::StringArray { "Wait for pattern start", "Chase (fast clocks)" }, 1));
     l.add (std::make_unique<APF> (id ("resetLead"),     "Reset Lead",     range (0.5f, 20.0f, 0.1f), 4.0f, msAttr (1)));
-    l.add (std::make_unique<APF> (id ("chaseInterval"), "Chase Interval", range (0.5f, 10.0f, 0.1f), 2.0f, msAttr (1)));
+    l.add (std::make_unique<APF> (id ("chaseInterval"), "Chase Interval", range (0.5f, 20.0f, 0.1f), 5.0f, msAttr (1)));
     l.add (std::make_unique<juce::AudioParameterBool>   (id ("resync"),      "Reset Every Pattern", false));
     l.add (std::make_unique<juce::AudioParameterBool>   (id ("resetOnStop"), "Reset On Stop", false));
 
@@ -229,6 +229,17 @@ void ModSyncProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
 
     engine.process (t, notes.data(), (int) notes.size(), outs, kNumOutputs, n);
     waiting = engine.isWaitingForPattern();
+    {
+        const auto si = engine.lastStart();
+        if (si.count != startCount.load())
+        {
+            startMsAfterStep = si.msAfterStep;
+            startStepIndex = (int) si.step;
+            startChase = si.chaseClocks;
+            startWaited = si.waiting;
+            startCount = si.count;
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------------------

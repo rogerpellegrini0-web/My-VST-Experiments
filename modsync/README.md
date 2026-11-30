@@ -160,7 +160,7 @@ It needs *Host Round Trip* or a calibration loopback to know where recordings la
 | Situation | What ModSync sends |
 |---|---|
 | Play from a pattern start (e.g. bar 1) | Reset (`Reset Lead` before the clock, 4 ms), then the clock: step 1 plays on the downbeat |
-| Play from mid-pattern, *Chase* | Reset, then a burst of fast clocks (every `Chase Interval`, 2 ms) up to the right step, then the clock on time. The shift row chases the Q960 along with it. Voices can give a short blip during the burst |
+| Play from mid-pattern, *Chase* | Reset, then a burst of fast clocks (every `Chase Interval`, 5 ms) up to the right step, then the clock on time. The shift row chases the Q960 along with it. Voices can give a short blip during the burst |
 | Play from mid-pattern, *Wait* | Holds the clock until the next pattern start, then starts cleanly |
 | Cycle loop jumps back | Same as a start at the loop's start. The reset is placed *before* the jump using the latency budget, so the loop's first step is never late |
 | Stop | Clock stops and Run goes low. With *Reset On Stop*, also a reset |
@@ -170,11 +170,14 @@ It needs *Host Round Trip* or a calibration loopback to know where recordings la
   bar). Set it to the 568 row length you use (up to 32). It only matters for
   mid-pattern starts, loops that don't start on a pattern boundary, and the Bar output.
   With rows of different lengths, start from bar 1 or use *Wait*.
-* *Start Behaviour*: most sequencers go to step 1 on the first clock after a reset,
-  which is the default. **This rig's 568 ignores the first clock after Reset All**, so
-  everything recorded one step late; use *Reset, one silent clock, then step 1* (ModSync
-  sends the extra clock just before the downbeat). If a sequencer *jumps onto step 1 at
-  the reset* (step 2 on the downbeat), use *Reset plays step 1*.
+* *Start Behaviour*: most sequencers, including this rig's 568, go to step 1 on the
+  first clock after a reset, which is the default. If a sequencer *jumps onto step 1 at
+  the reset* (step 2 on the downbeat), use *Reset plays step 1*; if it ignores the first
+  clock after a reset, use *Reset, one silent clock, then step 1*.
+* *Chase Interval*: the 568 misses chase clocks 2 ms apart but follows them at 5 ms (the
+  default). Missed chase clocks after a start just past a step boundary put everything
+  exactly one step late. The status line shows where each start landed and whether
+  ModSync chased.
 * The reset pulse is kept shorter than `Reset Lead`, so it is over before the first
   clock arrives. Many sequencers ignore clocks while reset is held high.
 
@@ -199,13 +202,12 @@ details from the manuals, so check them once:
 
 * Whether the **568 plays step 1 on the first clock after a reset** (default setting)
   or on the reset itself. Press Play at bar 1 and listen for whether step 1 is there.
-* Confirmed: after **Reset All** the 568 needs one extra clock before step 1 (use the
-  *Reset, one silent clock, then step 1* start behaviour). The 568A's per-row resets
-  stay free for musical uses.
+* Confirmed: the 568 plays step 1 on the first clock after **Reset All** (default start
+  behaviour). The 568A's per-row resets stay free for musical uses.
 * Whether the **511AC delays the end of the gate as well as the start**. If it only
   delays the start, gates get shorter by the delay, which doesn't matter at a few ms.
-* The **568's minimum clock pulse width** and the fastest clock rate it follows. If
-  chasing is unreliable, raise *Chase Interval* or use *Wait*.
+* Confirmed: the 568 follows chase clocks 5 ms apart but not 2 ms. If chasing is
+  unreliable, raise *Chase Interval* or use *Wait*.
 
 ---
 
@@ -234,6 +236,8 @@ with a slow CV, the 511AC and the voices. They check:
 * cycle loops (aligned and not) never double or drop a clock
 * sequencers that play step 1 on the reset, or that need a silent clock after it, are
   handled (starts, chases, loops and per-pattern resets)
+* a sequencer that misses clocks under 3 ms apart ends up one step late with 2 ms chase
+  clocks and right with the 5 ms default
 * random block sizes and tempo changes keep every clock to the sample
 * MIDI lanes handle advance, retrigger and note-off
 * the MIDI meter finds a simulated converter's delay and jitter (also with AC inputs,

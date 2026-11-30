@@ -63,6 +63,11 @@ public:
     // ---- status (any thread) ----
     bool   isPlaying() const noexcept { return playingNow.load(); }
     bool   isWaitingForPattern() const noexcept { return waiting.load(); }
+
+    // The last start / jump (see SyncEngine::StartInfo)
+    std::atomic<int>    startCount { 0 }, startStepIndex { 0 }, startChase { 0 };
+    std::atomic<double> startMsAfterStep { 0.0 };
+    std::atomic<bool>   startWaited { false };
     double activeLatencyMs() const noexcept { return latencyMsActive.load(); }
     bool   latencyChangePending() const;
 

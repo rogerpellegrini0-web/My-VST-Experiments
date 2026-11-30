@@ -36,7 +36,9 @@ struct Rig
     int    outLatency = 300;          // samples, interface output (DAC + driver)
     int    inLatency  = 260;          // samples, interface input
     bool   resetIsFirstStep = false;  // 568 start behaviour
-    bool   extraClockAfterReset = false;  // first clock after a reset is silent (real 568 via Reset All)
+    bool   extraClockAfterReset = false;  // first clock after a reset is silent
+    double minClockIntervalMs = 0.0;      // clocks closer than this to the last one are missed
+                                          // (the real 568 misses 2 ms chase clocks, follows 5 ms)
     int    respond568 = 20;           // samples from clock edge to row gates
     int    patternLen = 16;
     double gateMs = 40.0;             // 568 row gate length
@@ -67,6 +69,7 @@ struct Rig
 
     // ---- state ----
     long long hw = 0;
+    long long lastAcceptedClock = -1000000;
     int index = -1;
     bool lastClock = false, lastReset = false, lastShift = false;
     bool resetHigh = false;
@@ -132,8 +135,9 @@ struct Rig
             stage = kStop;
         }
         resetHigh = r;
-        if (c && ! lastClock && ! resetHigh)
+        if (c && ! lastClock && ! resetHigh && hw - lastAcceptedClock >= ms (minClockIntervalMs))
         {
+            lastAcceptedClock = hw;
             index = index < 0 ? index + 1 : (index + 1) % patternLen;
             if (index >= 0)
                 pendingSteps.push_back ({ hw + respond568, index });

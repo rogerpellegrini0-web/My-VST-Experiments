@@ -212,6 +212,15 @@ void ModSyncEditor::timerCallback()
         s << " (new budget applies when stopped)";
     if (proc.apvts.getRawParameterValue ("outCoupling")->load() < 0.5f)
         s << "   |   AC outputs: Run and lanes send triggers";
+    if (proc.startCount.load() > 0)
+    {
+        s << "   |   last start: ";
+        const double past = proc.startMsAfterStep.load();
+        if (past < 0.05) s << "on a step";
+        else             s << juce::String (past, 1) << " ms after a step";
+        if (proc.startWaited.load())          s << ", waited for pattern";
+        else if (proc.startChase.load() > 0)  s << ", " << proc.startChase.load() << " chase clock" << (proc.startChase.load() > 1 ? "s" : "");
+    }
     if (proc.isWaitingForPattern())
         s << "   |   waiting for the next pattern start";
     statusLabel.setText (s, juce::dontSendNotification);

@@ -180,7 +180,7 @@ footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 3
 
 <nav class="toc" aria-label="Contents">
   <div class="brand">MODSYNC</div>
-  <div class="sub">User manual · v2.3</div>
+  <div class="sub">User manual · v2.4</div>
   <ol>
     <li><a href="#overview">1 · Overview</a></li>
     <li><a href="#need">2 · What you need</a></li>
@@ -1147,18 +1147,19 @@ footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 3
   <div class="warn"><b>Set the Pattern Length</b> <i>Pattern Length</i> counts steps from bar 1 at the <i>Clock Resolution</i>.
     16 steps of 1/16 is one bar. Set it to the 568 row length you use (up to 32). It matters for mid-pattern starts, loops that don't start
     on a pattern boundary, <i>Reset Every Pattern</i> and the Bar output. If your rows have different lengths, start from bar 1 or use <i>Wait</i>.</div>
-  <div class="warn"><b>Your 568: use "Reset, one silent clock, then step 1"</b> On this rig, after <i>Reset All</i> the 568 ignores the
-    first clock and plays step 1 on the second. With the default start behaviour every recording then sits exactly <b>one step late</b>
-    (156 ms at 96 bpm with 1/16 steps), while the timing within the step is perfect. Set <i>Start Behaviour</i> to
-    <b>Reset, one silent clock, then step 1</b>: ModSync then sends that extra clock just before the downbeat (one <i>Chase Interval</i>
-    earlier), so step 1 lands on the beat. Starts mid-pattern, cycle loops and <i>Reset Every Pattern</i> take it into account too.</div>
-  <div class="note"><b>Checking the start behaviour on other sequencers</b> Record a few bars from bar 1 and look at the first note:
+  <div class="warn"><b>Your 568: Chase Interval 5 ms</b> The 568 can't follow chase clocks only 2 ms apart, but it follows them at
+    5 ms. If playback starts even slightly after a step boundary (for example when Cubase reports the start position a few ms past
+    the bar line), ModSync chases: a reset, then fast clocks up to the right step. If the 568 misses those clocks, every recording
+    sits exactly <b>one step late</b> (156 ms at 96 bpm with 1/16 steps) while the timing within the step is perfect. That happened on
+    this rig, and <i>Chase Interval</i> 5 ms (now the default) fixed it with the default start behaviour.
+    The status line shows where each start landed: "last start: on a step", or "12.3 ms after a step, 1 chase clock".</div>
+  <div class="note"><b>Checking the start behaviour</b> Record a few bars from bar 1 and look at the first note:
     <ul style="margin:6px 0 0; padding-left:20px">
       <li>on the downbeat → <i>Reset, then clock plays step 1</i> (the default) is right;</li>
-      <li>one step <b>late</b> → <i>Reset, one silent clock, then step 1</i>;</li>
+      <li>one step <b>late</b> → first raise <i>Chase Interval</i> (try 5–10 ms) and <i>Reset Lead</i> (try 10–20 ms). Only if neither
+          helps, the sequencer needs a silent clock after a reset: use <i>Reset, one silent clock, then step 1</i>;</li>
       <li>step 1 missing and step 2 on the downbeat (one step <b>early</b>) → <i>Reset plays step 1</i>.</li>
-    </ul>
-    Before changing it, rule out a missed clock: set <i>Reset Lead</i> to 15–20 ms. If that fixes it, the sequencer just needed more time after the reset.</div>
+    </ul></div>
 
   <h3 id="use-lanes">7.2 MIDI lanes</h3>
   <p>Notes on MIDI channels 1–4 of the ModSync track come out on Lanes 1–4: as 5 ms triggers through AC-coupled outputs like yours, or as gates or triggers through DC-coupled outputs. The gate follows the note length.
@@ -1257,7 +1258,7 @@ footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 3
     <tr><td>Start Behaviour</td><td>Reset, then clock plays step 1 / Reset plays step 1 / Reset, one silent clock, then step 1</td><td>first</td><td>How your sequencer reacts to a reset. Use the third for this rig's 568 (§7.1).</td></tr>
     <tr><td>Mid-pattern Start</td><td>Wait for pattern start / Chase (fast clocks)</td><td>Chase</td><td>What happens when you start mid-pattern.</td></tr>
     <tr><td>Reset Lead</td><td>0.5 … 20 ms</td><td>4</td><td>Time from the reset to the first clock. The reset pulse is half this long.</td></tr>
-    <tr><td>Chase Interval</td><td>0.5 … 10 ms</td><td>2</td><td>Spacing of chase clocks. Raise it if the 568 misses some.</td></tr>
+    <tr><td>Chase Interval</td><td>0.5 … 20 ms</td><td>5</td><td>Spacing of chase clocks (and of the silent clock). The Moon 568 needs about 5 ms; raise it if a sequencer misses some.</td></tr>
     <tr><td>Reset Every Pattern</td><td>on/off</td><td>off</td><td>Resets before every pattern start.</td></tr>
     <tr><td>Reset On Stop</td><td>on/off</td><td>off</td><td>Also sends a reset when you stop.</td></tr>
   </table></div>
@@ -1292,7 +1293,7 @@ footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 3
   <div class="table-wrap"><table>
     <tr><th>Symptom</th><th>Likely cause</th><th>Fix</th></tr>
     <tr><td>568 doesn't step</td><td>Output not routed or level too low; Console muting or processing the output</td><td>Check the output bus and its device port; Output Level 100 %; Pulse Width 2–5 ms; +4 dBu output level in Console. If the pulses are still too low, put a trigger/gate conditioner (comparator) between the Apollo and the 568.</td></tr>
-    <tr><td>Everything recorded exactly one step late (e.g. 156 ms at 96 bpm)</td><td>The 568 ignores the first clock after a reset</td><td>Start Behaviour → <i>Reset, one silent clock, then step 1</i>.</td></tr>
+    <tr><td>Everything recorded exactly one step late (e.g. 156 ms at 96 bpm)</td><td>Playback started just past a step, ModSync chased, and the 568 missed the fast chase clocks</td><td>Chase Interval 5 ms (the default) or more. The status line's "last start" shows when a chase happened. If that doesn't help, try Start Behaviour → <i>Reset, one silent clock, then step 1</i>.</td></tr>
     <tr><td>First note heard is step 2</td><td>The sequencer jumps onto step 1 at the reset</td><td>Start Behaviour → <i>Reset plays step 1</i>.</td></tr>
     <tr><td>Notes are right but on the wrong steps after starting</td><td>Reset not reaching the 568 or the Q960</td><td>Check mult 2 of the Active Multiples and its power, and the 568 RESET ALL cable. The Q960 reset must go to the <b>stage 9</b> trigger input, with stage 9's mode switch on <i>normal</i> (not skip).</td></tr>
     <tr><td>Melody drifts against the rhythm</td><td>Row A triggers ≠ number of Q960 stages</td><td>Match the counts (§4.3) or turn on Reset Every Pattern.</td></tr>
@@ -1313,7 +1314,7 @@ footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 3
     <tr><td>Calibrate does nothing</td><td>Transport is running</td><td>Stop Cubase first. The report says so too.</td></tr>
     <tr><td>Lane notes only give short blips</td><td>Interface Outputs is AC-coupled, so lanes send triggers</td><td>Expected on your Apollo. Use percussive envelopes, or add a DC-coupled expander (§3.4).</td></tr>
     <tr><td>Brief pitch drop in a ringing note at a pattern or loop start</td><td>With <i>Reset Every Pattern</i> or a cycle loop, the reset parks the Q960 on stage 9 (0 V) for the Reset Lead time while a release tail is still sounding</td><td>Lower Reset Lead to 1–2 ms. If it's still audible, patch Reset into the trigger input of the last stage you use instead. When Row A's trigger count matches the number of stages, that reset doesn't change the CV.</td></tr>
-    <tr><td>Some chase steps missed</td><td>Burst pulses sag through the AC coupling, or the 568 can't follow them that fast</td><td>Raise Chase Interval to 3–4 ms, or use <i>Wait for pattern start</i>.</td></tr>
+    <tr><td>Some chase steps missed</td><td>Burst pulses sag through the AC coupling, or the 568 can't follow them that fast</td><td>Raise Chase Interval (5 ms suits the 568; more through AC coupling if needed), or use <i>Wait for pattern start</i>.</td></tr>
     <tr><td>Clicks or thumps in the monitors</td><td>A ModSync output reaches the main mix</td><td><b>Stop playback.</b> Route ModSync only to its own line-out buses (§3.2 warning).</td></tr>
   </table></div>
 </section>
@@ -1325,7 +1326,7 @@ footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 3
   <p>The plugin behaves exactly as described. These hardware details could not be confirmed from the module documentation, so check them once:</p>
   <ul>
     <li>Whether the <b>568 plays step 1 on the first clock after a reset</b> (default) or on the reset itself (§7.1).</li>
-    <li><b>Confirmed on this rig:</b> after <b>Reset All</b> the 568 needs one extra clock before step 1, so <i>Start Behaviour</i> must be <i>Reset, one silent clock, then step 1</i> (§7.1).</li>
+    <li><b>Confirmed on this rig:</b> the 568 plays step 1 on the first clock after <b>Reset All</b> (the default start behaviour), and it needs chase clocks at least about 5 ms apart (§7.1).</li>
     <li>Whether the <b>511AC delays the end of the gate as well as the start</b>. If only the start, gates get shorter by a few ms, which doesn't matter.</li>
     <li>The <b>568's shortest accepted clock pulse</b> and fastest clock rate (relevant for the chase).</li>
     <li>That your Apollo's pulses clear the 568 and Q960 thresholds on a TRS→TS cable. Use the functional check in §3.2, or a scope.</li>
@@ -1352,7 +1353,7 @@ Extra 511AC delay              = max(0, Target Pitch Margin − worst margin)</d
   </ul>
 </section>
 
-<footer>ModSync user manual · v2.3 · Built for a Moon Modular / Synthesizers.com rig with Cubase and an original silver UAD Apollo.</footer>
+<footer>ModSync user manual · v2.4 · Built for a Moon Modular / Synthesizers.com rig with Cubase and an original silver UAD Apollo.</footer>
 </div>
 </main>
 </div>

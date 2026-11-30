@@ -74,7 +74,7 @@ struct Settings
     StartMode startMode      = StartMode::ResetThenClock;
     double resetLeadMs       = 2.0;     // reset precedes the first clock by this much
     ChaseMode chase          = ChaseMode::Burst;
-    double chaseIntervalMs   = 2.0;     // spacing of burst clocks
+    double chaseIntervalMs   = 5.0;     // spacing of burst clocks (a Moon 568 misses them at 2 ms)
     bool   resetOnStop       = false;
     bool   resyncEachPattern = false;   // send a reset before every pattern start too
 
@@ -135,6 +135,18 @@ public:
     int64_t lastClockedStep() const noexcept { return lastStep; }
     int     droppedEvents() const noexcept { return dropped; }
 
+    // Where the last start (or jump) landed, for the UI: how far past a step boundary the
+    // host's song position was, and how many chase clocks that took.
+    struct StartInfo
+    {
+        int     count = 0;          // increments on every start / jump
+        double  msAfterStep = 0.0;  // 0 = exactly on a step boundary
+        int64_t step = 0;           // the step the sequence (re)starts on
+        int     chaseClocks = 0;
+        bool    waiting = false;    // waiting for the next pattern start instead
+    };
+    StartInfo lastStart() const noexcept { return startInfo; }
+
 private:
     enum class EvType : uint8_t { Pulse, GateOn, GateOff };
     struct Event
@@ -186,6 +198,9 @@ private:
 
     // lanes
     std::array<int, kNumLanes> held {};
+
+    StartInfo startInfo;
+    double    currentBpm = 120.0;
 };
 
 } // namespace modsync
