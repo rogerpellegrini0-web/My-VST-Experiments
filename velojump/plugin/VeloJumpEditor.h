@@ -32,6 +32,7 @@ public:
     WindowPanel (VeloJumpProcessor&, int index);
     void paint (juce::Graphics&) override;
     void resized() override;
+    void paintPanel (juce::Graphics&);
     void setLit (float brightness);   // 0 = off, 1 = fully lit
     void refreshText();
 
@@ -53,6 +54,8 @@ private:
     juce::ToggleButton onButton;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> onAttachment;
     Knob trigger, range, jump;
+    Knob velOfs, channel, ccNum, ccVal;   // the harmonic note
+    juce::Rectangle<int> harmonicHeading;
     juce::Label intervalLabel, spanLabel;
     velojump::Window shown {};
 };

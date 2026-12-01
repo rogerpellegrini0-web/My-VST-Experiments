@@ -25,7 +25,12 @@ static void testDefaults()
     CHECK_EQ (w[2].jump, 24);
     CHECK_EQ (w[3].jump, 28);
     for (const auto& x : w)
+    {
         CHECK (x.enabled);
+        CHECK (x.velocityOffset < 0);
+        CHECK_EQ (x.cc, kCcOff);
+        CHECK_EQ (x.channel, kSameChannel);
+    }
 
     // Default windows must not overlap, and must stay inside 1..127.
     for (int i = 0; i + 1 < kNumWindows; ++i)
@@ -77,129 +82,237 @@ static void testPriorityAndEnable()
     CHECK_EQ (c.findWindow (85), 1);   // window 1 off: window 2 takes over
 }
 
+// Helpers: run one call and return what the core sent.
+static Event on  (int ch, int n, int v) { return { Event::Type::noteOn,  (uint8_t) ch, (uint8_t) n, (uint8_t) v }; }
+static Event off (int ch, int n, int v = 0) { return { Event::Type::noteOff, (uint8_t) ch, (uint8_t) n, (uint8_t) v }; }
+static Event cc  (int ch, int c, int v) { return { Event::Type::controller, (uint8_t) ch, (uint8_t) c, (uint8_t) v }; }
+
+static Events press (Core& c, int ch, int n, int v, int* window = nullptr)
+{
+    Events e;
+    const int w = c.noteOn (ch, n, v, e);
+    if (window != nullptr)
+        *window = w;
+    return e;
+}
+
+static Events release (Core& c, int ch, int n, int v = 0)
+{
+    Events e;
+    c.noteOff (ch, n, v, e);
+    return e;
+}
+
+static bool same (const Events& a, const Events& b)
+{
+    if (a == b)
+        return true;
+    auto dump = [] (const Events& x)
+    {
+        for (const auto& e : x)
+            std::printf ("      %s ch%d %d %d\n", e.type == Event::Type::noteOn ? "on " : e.type == Event::Type::noteOff ? "off" : "cc ",
+                         e.channel + 1, e.data1, e.data2);
+    };
+    std::printf ("    got:\n"); dump (a);
+    std::printf ("    want:\n"); dump (b);
+    return false;
+}
+
+// Defaults with no velocity offset, to test transposition on its own.
+static Core plainCore()
+{
+    Core c;
+    for (int i = 0; i < kNumWindows; ++i)
+    {
+        auto w = c.getWindow (i);
+        w.velocityOffset = 0;
+        c.setWindow (i, w);
+    }
+    return c;
+}
+
 static void testTransposeAndRelease()
 {
-    Core c;   // defaults
-    auto on = c.noteOn (0, 60, 96);
-    CHECK_EQ (on.window, 0);
-    CHECK_EQ (on.outNote, 72);
-    CHECK_EQ (on.releaseNote, -1);
+    Core c = plainCore();
+    int w = -2;
+    CHECK (same (press (c, 0, 60, 96, &w), { on (0, 72, 96) }));
+    CHECK_EQ (w, 0);
     CHECK_EQ (c.heldInWindow (0), 1);
 
-    on = c.noteOn (0, 62, 108);
-    CHECK_EQ (on.window, 1);
-    CHECK_EQ (on.outNote, 81);
-
-    on = c.noteOn (0, 64, 115);
-    CHECK_EQ (on.window, 2);
-    CHECK_EQ (on.outNote, 88);
-
-    on = c.noteOn (0, 65, 127);
-    CHECK_EQ (on.window, 3);
-    CHECK_EQ (on.outNote, 93);
-
-    on = c.noteOn (0, 67, 50);   // soft: passes through
-    CHECK_EQ (on.window, -1);
-    CHECK_EQ (on.outNote, 67);
+    CHECK (same (press (c, 0, 62, 108, &w), { on (0, 81, 108) }));
+    CHECK_EQ (w, 1);
+    CHECK (same (press (c, 0, 64, 115, &w), { on (0, 88, 115) }));
+    CHECK_EQ (w, 2);
+    CHECK (same (press (c, 0, 65, 127, &w), { on (0, 93, 127) }));
+    CHECK_EQ (w, 3);
+    CHECK (same (press (c, 0, 67, 50, &w), { on (0, 67, 50) }));   // soft: passes through
+    CHECK_EQ (w, -1);
 
     // Change the settings while notes are held: note-offs still match the note-ons.
-    c.setWindow (0, { true, 96, 4, 7 });
-    auto off = c.noteOff (0, 60);
-    CHECK_EQ (off.outNote, 72);
-    CHECK (off.send);
-    CHECK_EQ (off.window, 0);
+    auto x = c.getWindow (0);
+    x.jump = 7;
+    x.channel = 5;
+    x.cc = 1;
+    c.setWindow (0, x);
+    CHECK (same (release (c, 0, 60, 33), { off (0, 72, 33) }));
     CHECK_EQ (c.heldInWindow (0), 0);
 
-    CHECK_EQ (c.noteOff (0, 62).outNote, 81);
-    CHECK_EQ (c.noteOff (0, 64).outNote, 88);
-    CHECK_EQ (c.noteOff (0, 65).outNote, 93);
-    CHECK_EQ (c.noteOff (0, 67).outNote, 67);
+    CHECK (same (release (c, 0, 62), { off (0, 81) }));
+    CHECK (same (release (c, 0, 64), { off (0, 88) }));
+    CHECK (same (release (c, 0, 65), { off (0, 93) }));
+    CHECK (same (release (c, 0, 67), { off (0, 67) }));
     for (int i = 0; i < kNumWindows; ++i)
         CHECK_EQ (c.heldInWindow (i), 0);
 
     // Unknown note-off (key held before the plugin loaded) passes through.
-    off = c.noteOff (3, 40);
-    CHECK_EQ (off.outNote, 40);
-    CHECK (off.send);
+    CHECK (same (release (c, 3, 40, 10), { off (3, 40, 10) }));
+}
+
+static void testVelocityOffset()
+{
+    Core c;   // defaults: -20
+    CHECK_EQ (c.getWindow (0).velocityOffset, -20);
+    CHECK (same (press (c, 0, 60, 96), { on (0, 72, 76) }));
+    CHECK (same (press (c, 0, 61, 50), { on (0, 61, 50) }));   // pass-through notes keep their velocity
+
+    auto w = c.getWindow (1);
+    w.velocityOffset = 30;   // louder, clipped at 127
+    c.setWindow (1, w);
+    CHECK (same (press (c, 0, 62, 108), { on (0, 81, 127) }));
+
+    w.velocityOffset = -126;  // never below 1 (velocity 0 would be a note-off)
+    c.setWindow (1, w);
+    CHECK (same (press (c, 0, 63, 108), { on (0, 82, 1) }));
+}
+
+static void testCcFramesHarmonicNote()
+{
+    Core c = plainCore();
+    auto w = c.getWindow (0);
+    w.cc = 74;
+    w.ccValue = 90;
+    c.setWindow (0, w);
+
+    // CC before the note starts, back to 0 after it ends.
+    CHECK (same (press (c, 0, 60, 96), { cc (0, 74, 90), on (0, 72, 96) }));
+    CHECK (same (release (c, 0, 60), { off (0, 72), cc (0, 74, 0) }));
+
+    // Pass-through notes send no CC.
+    CHECK (same (press (c, 0, 60, 40), { on (0, 60, 40) }));
+    CHECK (same (release (c, 0, 60), { off (0, 60) }));
+
+    // Two harmonic notes share the CC: it returns to 0 only when the last one ends.
+    CHECK (same (press (c, 0, 60, 96), { cc (0, 74, 90), on (0, 72, 96) }));
+    CHECK (same (press (c, 0, 64, 97), { cc (0, 74, 90), on (0, 76, 97) }));
+    CHECK (same (release (c, 0, 60), { off (0, 72) }));
+    CHECK (same (release (c, 0, 64), { off (0, 76), cc (0, 74, 0) }));
+
+    // Changing the CC while a note is held: the note's own CC is the one reset.
+    CHECK (same (press (c, 0, 60, 96), { cc (0, 74, 90), on (0, 72, 96) }));
+    w.cc = kCcOff;
+    c.setWindow (0, w);
+    CHECK (same (release (c, 0, 60), { off (0, 72), cc (0, 74, 0) }));
+}
+
+static void testOutputChannel()
+{
+    Core c = plainCore();
+    auto w = c.getWindow (1);
+    w.channel = 10;   // MIDI channel 10 = index 9
+    w.cc = 1;
+    w.ccValue = 127;
+    c.setWindow (1, w);
+
+    CHECK (same (press (c, 0, 62, 108), { cc (9, 1, 127), on (9, 81, 108) }));
+    CHECK_EQ (c.outputFor (0, 62).channel, 9);
+    CHECK_EQ (c.outputFor (0, 62).note, 81);
+    CHECK (same (press (c, 0, 63, 60), { on (0, 63, 60) }));   // pass-through stays on its channel
+
+    // Settings change mid-note: the note-off and CC reset follow the note to channel 10.
+    w.channel = kSameChannel;
+    c.setWindow (1, w);
+    CHECK (same (release (c, 0, 62), { off (9, 81), cc (9, 1, 0) }));
+    CHECK (same (release (c, 0, 63), { off (0, 63) }));
 }
 
 static void testChannelsAreSeparate()
 {
-    Core c;
-    CHECK_EQ (c.noteOn (0, 60, 96).outNote, 72);
-    CHECK_EQ (c.noteOn (1, 60, 30).outNote, 60);
-    CHECK_EQ (c.outputNoteFor (0, 60), 72);
-    CHECK_EQ (c.outputNoteFor (1, 60), 60);
-    CHECK_EQ (c.noteOff (1, 60).outNote, 60);
-    CHECK_EQ (c.noteOff (0, 60).outNote, 72);
+    Core c = plainCore();
+    CHECK (same (press (c, 0, 60, 96), { on (0, 72, 96) }));
+    CHECK (same (press (c, 1, 60, 30), { on (1, 60, 30) }));
+    CHECK_EQ (c.outputFor (0, 60).note, 72);
+    CHECK_EQ (c.outputFor (1, 60).note, 60);
+    CHECK (same (release (c, 1, 60), { off (1, 60) }));
+    CHECK (same (release (c, 0, 60), { off (0, 72) }));
 }
 
 static void testSharedOutputNote()
 {
     // C4 hit hard becomes C5; C5 played softly is also C5. Releasing one must not cut the other.
-    Core c;
-    CHECK_EQ (c.noteOn (0, 60, 96).outNote, 72);
-    CHECK_EQ (c.noteOn (0, 72, 40).outNote, 72);
-
-    auto off = c.noteOff (0, 60);
-    CHECK_EQ (off.outNote, 72);
-    CHECK (! off.send);
-    off = c.noteOff (0, 72);
-    CHECK_EQ (off.outNote, 72);
-    CHECK (off.send);
+    Core c = plainCore();
+    CHECK (same (press (c, 0, 60, 96), { on (0, 72, 96) }));
+    CHECK (same (press (c, 0, 72, 40), { on (0, 72, 40) }));
+    CHECK (same (release (c, 0, 60), {}));
+    CHECK (same (release (c, 0, 72), { off (0, 72) }));
 }
 
 static void testRetrigger()
 {
     // The same key twice without a note-off (overlapping notes in a part).
-    Core c;
-    auto on = c.noteOn (0, 60, 96);   // -> 72
-    CHECK_EQ (on.outNote, 72);
-    on = c.noteOn (0, 60, 40);        // -> 60, and 72 must be released first
-    CHECK_EQ (on.releaseNote, 72);
-    CHECK_EQ (on.outNote, 60);
-    CHECK_EQ (c.heldInWindow (0), 0);
+    Core c = plainCore();
+    auto w = c.getWindow (0);
+    w.cc = 11;
+    c.setWindow (0, w);
 
-    const auto off = c.noteOff (0, 60);
-    CHECK_EQ (off.outNote, 60);
-    CHECK (off.send);
-    // The second (orphaned) note-off passes through harmlessly.
-    CHECK_EQ (c.noteOff (0, 60).outNote, 60);
+    CHECK (same (press (c, 0, 60, 96), { cc (0, 11, 127), on (0, 72, 96) }));
+    CHECK (same (press (c, 0, 60, 40), { off (0, 72), cc (0, 11, 0), on (0, 60, 40) }));
+    CHECK_EQ (c.heldInWindow (0), 0);
+    CHECK (same (release (c, 0, 60), { off (0, 60) }));
+    CHECK (same (release (c, 0, 60), { off (0, 60) }));   // the orphaned note-off passes through
 }
 
 static void testOutOfRange()
 {
-    Core c;
-    auto on = c.noteOn (0, 120, 127);   // +28 would be 148
-    CHECK_EQ (on.window, -1);
-    CHECK_EQ (on.outNote, 120);
-    CHECK_EQ (c.noteOff (0, 120).outNote, 120);
+    Core c = plainCore();
+    CHECK (same (press (c, 0, 120, 127), { on (0, 120, 127) }));   // +28 would be 148
+    CHECK (same (release (c, 0, 120), { off (0, 120) }));
 
-    c.setWindow (0, { true, 96, 4, -24 });
-    on = c.noteOn (0, 10, 96);   // -24 would be -14
-    CHECK_EQ (on.outNote, 10);
-    on = c.noteOn (0, 30, 96);
-    CHECK_EQ (on.outNote, 6);
-    CHECK_EQ (on.window, 0);
+    auto w = c.getWindow (0);
+    w.jump = -24;
+    c.setWindow (0, w);
+    CHECK (same (press (c, 0, 10, 96), { on (0, 10, 96) }));   // -24 would be -14
+    int win = -2;
+    CHECK (same (press (c, 0, 30, 96, &win), { on (0, 6, 96) }));
+    CHECK_EQ (win, 0);
 }
 
 static void testReset()
 {
-    Core c;
-    c.noteOn (0, 60, 96);
-    c.noteOn (0, 61, 96);
-    c.noteOn (2, 62, 127);
+    Core c = plainCore();
+    auto w = c.getWindow (3);
+    w.channel = 3;
+    w.cc = 20;
+    c.setWindow (3, w);
+
+    press (c, 0, 60, 96);
+    press (c, 0, 61, 40);
+    press (c, 0, 62, 127);   // -> channel 3 with CC 20
+    press (c, 2, 50, 96);
     CHECK_EQ (c.heldInWindow (0), 2);
     CHECK_EQ (c.heldInWindow (3), 1);
 
-    c.resetChannel (0);
-    CHECK_EQ (c.heldInWindow (0), 0);
-    CHECK_EQ (c.heldInWindow (3), 1);
-    CHECK_EQ (c.outputNoteFor (0, 60), 60);
+    // All Notes Off on channel 1 ends its notes everywhere, including on channel 3.
+    Events e;
+    c.resetChannel (0, e);
+    CHECK (same (e, { off (0, 72), off (0, 61), off (2, 90), cc (2, 20, 0) }));
+    CHECK_EQ (c.heldInWindow (0), 1);
+    CHECK_EQ (c.heldInWindow (3), 0);
+    CHECK_EQ (c.outputFor (0, 60).note, 60);
+    CHECK_EQ (c.outputFor (2, 50).note, 62);
 
     c.reset();
-    CHECK_EQ (c.heldInWindow (3), 0);
-    CHECK_EQ (c.outputNoteFor (2, 62), 62);
+    CHECK_EQ (c.heldInWindow (0), 0);
+    CHECK_EQ (c.outputFor (2, 50).note, 50);
 }
 
 static void testNames()
@@ -224,6 +337,9 @@ int main()
     testWindowEdges();
     testPriorityAndEnable();
     testTransposeAndRelease();
+    testVelocityOffset();
+    testCcFramesHarmonicNote();
+    testOutputChannel();
     testChannelsAreSeparate();
     testSharedOutputNote();
     testRetrigger();

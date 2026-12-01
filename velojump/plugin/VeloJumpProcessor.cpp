@@ -3,6 +3,31 @@
 
 using namespace velojump;
 
+juce::String VeloJumpProcessor::signedText (int v)  { return (v > 0 ? "+" : "") + juce::String (v); }
+int VeloJumpProcessor::parseSigned (const juce::String& s) { return s.trim().trimCharactersAtStart ("+").getIntValue(); }
+
+juce::String VeloJumpProcessor::ccText (int v)
+{
+    return v < 0 ? juce::String ("Off") : "CC " + juce::String (v);
+}
+
+int VeloJumpProcessor::parseCc (const juce::String& s)
+{
+    const auto digits = s.retainCharacters ("0123456789");
+    return digits.isEmpty() ? kCcOff : juce::jlimit (0, kMaxCc, digits.getIntValue());
+}
+
+juce::String VeloJumpProcessor::channelText (int v)
+{
+    return v == kSameChannel ? juce::String ("Same") : "Ch " + juce::String (v);
+}
+
+int VeloJumpProcessor::parseChannel (const juce::String& s)
+{
+    const auto digits = s.retainCharacters ("0123456789");
+    return digits.isEmpty() ? kSameChannel : juce::jlimit (1, kNumChannels, digits.getIntValue());
+}
+
 juce::String VeloJumpProcessor::paramId (int window, const char* name)
 {
     return "w" + juce::String (window + 1) + name;
@@ -45,6 +70,24 @@ juce::AudioProcessorValueTreeState::ParameterLayout VeloJumpProcessor::createLay
                 .withStringFromValueFunction (jumpText)
                 .withValueFromStringFunction (jumpParse)));
 
+        group->addChild (std::make_unique<juce::AudioParameterInt> (
+            juce::ParameterID { paramId (i, "VelOfs"), 1 }, n + "Velocity Offset", -kMaxVelocityOffset, kMaxVelocityOffset,
+            d.velocityOffset, juce::AudioParameterIntAttributes()
+                .withStringFromValueFunction ([] (int v, int) { return signedText (v); })
+                .withValueFromStringFunction ([] (const juce::String& s) { return parseSigned (s); })));
+        group->addChild (std::make_unique<juce::AudioParameterInt> (
+            juce::ParameterID { paramId (i, "CC"), 1 }, n + "CC Number", kCcOff, kMaxCc, d.cc,
+            juce::AudioParameterIntAttributes()
+                .withStringFromValueFunction ([] (int v, int) { return ccText (v); })
+                .withValueFromStringFunction ([] (const juce::String& s) { return parseCc (s); })));
+        group->addChild (std::make_unique<juce::AudioParameterInt> (
+            juce::ParameterID { paramId (i, "CCVal"), 1 }, n + "CC Value", 0, 127, d.ccValue));
+        group->addChild (std::make_unique<juce::AudioParameterInt> (
+            juce::ParameterID { paramId (i, "Chan"), 1 }, n + "Output Channel", kSameChannel, kNumChannels, d.channel,
+            juce::AudioParameterIntAttributes()
+                .withStringFromValueFunction ([] (int v, int) { return channelText (v); })
+                .withValueFromStringFunction ([] (const juce::String& s) { return parseChannel (s); })));
+
         l.add (std::move (group));
     }
     return l;
@@ -54,6 +97,7 @@ VeloJumpProcessor::VeloJumpProcessor()
     : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "VeloJump", createLayout())
 {
+    events.reserve (4096);
     for (int i = 0; i < kNumWindows; ++i)
     {
         auto& r = raw[(size_t) i];
@@ -61,6 +105,10 @@ VeloJumpProcessor::VeloJumpProcessor()
         r.trigger = apvts.getRawParameterValue (paramId (i, "Vel"));
         r.range   = apvts.getRawParameterValue (paramId (i, "Range"));
         r.jump    = apvts.getRawParameterValue (paramId (i, "Jump"));
+        r.velOfs  = apvts.getRawParameterValue (paramId (i, "VelOfs"));
+        r.cc      = apvts.getRawParameterValue (paramId (i, "CC"));
+        r.ccValue = apvts.getRawParameterValue (paramId (i, "CCVal"));
+        r.channel = apvts.getRawParameterValue (paramId (i, "Chan"));
     }
 }
 
@@ -75,6 +123,7 @@ void VeloJumpProcessor::prepareToPlay (double, int samplesPerBlock)
 {
     core.reset();
     out.ensureSize ((size_t) samplesPerBlock * 3 * 4);
+    events.reserve (4096);   // the most an All Notes Off can produce: no allocation while playing
     publishActivity();
 }
 
@@ -86,6 +135,10 @@ Window VeloJumpProcessor::readWindow (int i) const noexcept
     w.trigger = juce::roundToInt (r.trigger->load());
     w.range   = juce::roundToInt (r.range->load());
     w.jump    = juce::roundToInt (r.jump->load());
+    w.velocityOffset = juce::roundToInt (r.velOfs->load());
+    w.cc      = juce::roundToInt (r.cc->load());
+    w.ccValue = juce::roundToInt (r.ccValue->load());
+    w.channel = juce::roundToInt (r.channel->load());
     return w;
 }
 
@@ -105,40 +158,57 @@ void VeloJumpProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mid
         const int  pos = meta.samplePosition;
         const int  ch  = m.getChannel();   // 1..16, 0 for non-channel messages
 
+        events.clear();
+
         if (m.isNoteOn())
         {
-            const auto r = core.noteOn (ch - 1, m.getNoteNumber(), m.getVelocity());
-            if (r.releaseNote >= 0)
-                out.addEvent (juce::MidiMessage::noteOff (ch, r.releaseNote), pos);
-            out.addEvent (juce::MidiMessage::noteOn (ch, r.outNote, m.getVelocity()), pos);
+            const int window = core.noteOn (ch - 1, m.getNoteNumber(), m.getVelocity(), events);
 
             activity.lastVelocity.store (m.getVelocity());
-            activity.lastWindow.store (r.window);
+            activity.lastWindow.store (window);
             activity.noteCount.fetch_add (1);
-            if (r.window >= 0)
-                activity.triggers[(size_t) r.window].fetch_add (1);
+            if (window >= 0)
+                activity.triggers[(size_t) window].fetch_add (1);
         }
         else if (m.isNoteOff())   // includes note-on with velocity 0
         {
-            const auto r = core.noteOff (ch - 1, m.getNoteNumber());
-            if (r.send)
-                out.addEvent (juce::MidiMessage::noteOff (ch, r.outNote, m.getVelocity()), pos);
+            core.noteOff (ch - 1, m.getNoteNumber(), m.getVelocity(), events);
         }
         else if (m.isAftertouch())   // polyphonic key pressure follows the note it belongs to
         {
-            out.addEvent (juce::MidiMessage::aftertouchChange (
-                              ch, core.outputNoteFor (ch - 1, m.getNoteNumber()), m.getAfterTouchValue()), pos);
+            const auto o = core.outputFor (ch - 1, m.getNoteNumber());
+            out.addEvent (juce::MidiMessage::aftertouchChange (o.channel + 1, o.note, m.getAfterTouchValue()), pos);
         }
         else
         {
+            // All Notes Off / All Sound Off: end every note held from this channel, including
+            // harmonic notes on other channels (which wouldn't see this message), then pass it on.
             if (m.isAllNotesOff() || m.isAllSoundOff())
-                core.resetChannel (ch - 1);
+                core.resetChannel (ch - 1, events);
+            addEvents (pos);
             out.addEvent (m, pos);   // controllers, pitch bend, channel pressure... pass straight through
+            continue;
         }
+
+        addEvents (pos);
     }
 
     midi.swapWith (out);
     publishActivity();
+}
+
+void VeloJumpProcessor::addEvents (int pos)
+{
+    for (const auto& e : events)
+    {
+        const int ch = e.channel + 1;
+        switch (e.type)
+        {
+            case Event::Type::noteOn:     out.addEvent (juce::MidiMessage::noteOn (ch, e.data1, (juce::uint8) e.data2), pos); break;
+            case Event::Type::noteOff:    out.addEvent (juce::MidiMessage::noteOff (ch, e.data1, (juce::uint8) e.data2), pos); break;
+            case Event::Type::controller: out.addEvent (juce::MidiMessage::controllerEvent (ch, e.data1, e.data2), pos); break;
+        }
+    }
 }
 
 void VeloJumpProcessor::publishActivity()

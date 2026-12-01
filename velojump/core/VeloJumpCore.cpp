@@ -18,11 +18,20 @@ namespace velojump
     {
         // Harder playing reaches higher harmonics. The windows don't overlap and leave
         // velocities below 92 untouched.
+        // Harmonic notes are a little softer than the played note; no CC; same channel.
+        auto w = [] (int trigger, int range, int jump)
+        {
+            Window x;
+            x.trigger = trigger;
+            x.range   = range;
+            x.jump    = jump;
+            return x;
+        };
         return {{
-            { true,  96, 4, 12 },   //  92..100  octave
-            { true, 106, 4, 19 },   // 102..110  octave + 5th
-            { true, 115, 3, 24 },   // 112..118  two octaves
-            { true, 123, 4, 28 },   // 119..127  two octaves + major 3rd
+            w ( 96, 4, 12),   //  92..100  octave
+            w (106, 4, 19),   // 102..110  octave + 5th
+            w (115, 3, 24),   // 112..118  two octaves
+            w (123, 4, 28),   // 119..127  two octaves + major 3rd
         }};
     }
 
@@ -67,86 +76,118 @@ namespace velojump
         return -1;
     }
 
-    Core::NoteOnResult Core::noteOn (int channel, int note, int velocity) noexcept
+    int Core::noteOn (int channel, int note, int velocity, Events& out)
     {
-        NoteOnResult r;
         auto& slot = inputs[(size_t) channel][(size_t) note];
 
-        if (slot.out >= 0)   // same key pressed again without a note-off in between: retrigger
-        {
-            const auto off = noteOff (channel, note);
-            if (off.send)
-                r.releaseNote = off.outNote;
-        }
+        if (slot.out >= 0)   // same key pressed again without a note-off in between: end the old note first
+            noteOff (channel, note, 0, out);
 
-        r.window  = findWindow (velocity);
-        r.outNote = note;
+        int window  = findWindow (velocity);
+        int outNote = note;
+        int outCh   = channel;
+        int outVel  = velocity;
+        int cc      = kCcOff;
 
-        if (r.window >= 0)
+        if (window >= 0)
         {
-            const int shifted = note + windows[(size_t) r.window].jump;
+            const auto& w = windows[(size_t) window];
+            const int shifted = note + w.jump;
+
             if (shifted >= 0 && shifted < kNumNotes)
-                r.outNote = shifted;
+            {
+                outNote = shifted;
+                outVel  = std::clamp (velocity + w.velocityOffset, 1, 127);
+                if (w.channel >= 1 && w.channel <= kNumChannels)
+                    outCh = w.channel - 1;
+                if (w.cc >= 0 && w.cc <= kMaxCc)
+                    cc = w.cc;
+            }
             else
-                r.window = -1;   // would leave the MIDI note range: play the note as it is
+            {
+                window = -1;   // would leave the MIDI note range: play the note as it is
+            }
         }
 
-        slot.out    = (int8_t) r.outNote;
-        slot.window = (int8_t) r.window;
-        ++outCount[(size_t) channel][(size_t) r.outNote];
-        if (r.window >= 0)
-            ++held[(size_t) r.window];
+        if (cc >= 0)   // the CC is in place before the harmonic note starts
+        {
+            out.push_back ({ Event::Type::controller, (uint8_t) outCh, (uint8_t) cc,
+                             (uint8_t) std::clamp (windows[(size_t) window].ccValue, 0, 127) });
+            ++ccCount[(size_t) outCh][(size_t) cc];
+        }
 
-        return r;
+        out.push_back ({ Event::Type::noteOn, (uint8_t) outCh, (uint8_t) outNote, (uint8_t) outVel });
+
+        slot.out    = (int8_t) outNote;
+        slot.outCh  = (int8_t) outCh;
+        slot.window = (int8_t) window;
+        slot.cc     = (int8_t) cc;
+        ++noteCount[(size_t) outCh][(size_t) outNote];
+        if (window >= 0)
+            ++held[(size_t) window];
+
+        return window;
     }
 
-    Core::NoteOffResult Core::noteOff (int channel, int note) noexcept
+    int Core::noteOff (int channel, int note, int velocity, Events& out)
     {
-        NoteOffResult r;
         auto& slot = inputs[(size_t) channel][(size_t) note];
+        const auto vel = (uint8_t) std::clamp (velocity, 0, 127);
 
         if (slot.out < 0)   // not held (e.g. pressed before the plugin was loaded): pass through
         {
-            r.outNote = note;
-            return r;
+            out.push_back ({ Event::Type::noteOff, (uint8_t) channel, (uint8_t) note, vel });
+            return -1;
         }
 
-        r.outNote = slot.out;
-        r.window  = slot.window;
+        const int window = slot.window;
+        const auto outCh = (size_t) slot.outCh;
 
-        auto& count = outCount[(size_t) channel][(size_t) r.outNote];
+        // Another held key may sound on the same output note: only the last one ends it.
+        auto& count = noteCount[outCh][(size_t) slot.out];
         if (count > 0)
             --count;
-        r.send = count == 0;
+        if (count == 0)
+            out.push_back ({ Event::Type::noteOff, (uint8_t) outCh, (uint8_t) slot.out, vel });
 
-        if (r.window >= 0 && held[(size_t) r.window] > 0)
-            --held[(size_t) r.window];
+        // The CC returns to 0 when the last harmonic note using it on that channel ends.
+        if (slot.cc >= 0)
+        {
+            auto& c = ccCount[outCh][(size_t) slot.cc];
+            if (c > 0)
+                --c;
+            if (c == 0)
+                out.push_back ({ Event::Type::controller, (uint8_t) outCh, (uint8_t) slot.cc, 0 });
+        }
+
+        if (window >= 0 && held[(size_t) window] > 0)
+            --held[(size_t) window];
 
         slot = {};
-        return r;
+        return window;
     }
 
-    int Core::outputNoteFor (int channel, int note) const noexcept
+    Core::Output Core::outputFor (int channel, int note) const noexcept
     {
-        const auto out = inputs[(size_t) channel][(size_t) note].out;
-        return out >= 0 ? out : note;
+        const auto& slot = inputs[(size_t) channel][(size_t) note];
+        return slot.out >= 0 ? Output { slot.outCh, slot.out } : Output { channel, note };
     }
 
-    void Core::resetChannel (int channel) noexcept
+    void Core::resetChannel (int channel, Events& out)
     {
-        for (auto& slot : inputs[(size_t) channel])
-        {
-            if (slot.window >= 0 && held[(size_t) slot.window] > 0)
-                --held[(size_t) slot.window];
-            slot = {};
-        }
-        outCount[(size_t) channel].fill (0);
+        for (int note = 0; note < kNumNotes; ++note)
+            if (inputs[(size_t) channel][(size_t) note].out >= 0)
+                noteOff (channel, note, 0, out);
     }
 
     void Core::reset() noexcept
     {
-        for (int ch = 0; ch < kNumChannels; ++ch)
-            resetChannel (ch);
+        for (auto& ch : inputs)
+            ch.fill ({});
+        for (auto& ch : noteCount)
+            ch.fill (0);
+        for (auto& ch : ccCount)
+            ch.fill (0);
         held.fill (0);
     }
 }

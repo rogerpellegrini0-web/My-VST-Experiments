@@ -39,6 +39,14 @@ public:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     static juce::String paramId (int window, const char* name);   // "w1On", "w3Jump"...
 
+    // Value text shared by the parameters and the editor.
+    static juce::String signedText (int v);       // "+12", "-20", "0"
+    static int          parseSigned (const juce::String&);
+    static juce::String ccText (int cc);          // "Off", "CC 74"
+    static int          parseCc (const juce::String&);
+    static juce::String channelText (int ch);     // "Same", "Ch 10"
+    static int          parseChannel (const juce::String&);
+
     // Current settings of one window, read from the parameters (any thread).
     velojump::Window readWindow (int window) const noexcept;
 
@@ -56,9 +64,11 @@ public:
 
 private:
     void publishActivity();
+    void addEvents (int samplePosition);   // moves `events` into `out`
 
     velojump::Core core;
     juce::MidiBuffer out;
+    velojump::Events events;
 
     struct WindowParams
     {
@@ -66,6 +76,10 @@ private:
         std::atomic<float>* trigger {};
         std::atomic<float>* range {};
         std::atomic<float>* jump {};
+        std::atomic<float>* velOfs {};
+        std::atomic<float>* cc {};
+        std::atomic<float>* ccValue {};
+        std::atomic<float>* channel {};
     };
     std::array<WindowParams, velojump::kNumWindows> raw;
 

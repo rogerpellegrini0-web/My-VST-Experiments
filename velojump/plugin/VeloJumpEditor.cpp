@@ -50,8 +50,8 @@ void VeloJumpLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int
     g.setColour (kDim.withAlpha (0.35f * alpha));
     g.strokePath (bg, juce::PathStrokeType (track, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
-    // Bipolar knobs (the jump) draw their arc from the centre.
-    const bool bipolar = s.getMinimum() < 0.0;
+    // Bipolar knobs (jump, velocity offset) draw their arc from the centre.
+    const bool bipolar = (bool) s.getProperties().getWithDefault ("bipolar", false);
     const float from = bipolar ? (startAngle + endAngle) * 0.5f : startAngle;
     juce::Path val;
     val.addCentredArc (centre.x, centre.y, radius - track, radius - track, 0.0f,
@@ -189,6 +189,10 @@ WindowPanel::WindowPanel (VeloJumpProcessor& p, int i)
     setupKnob (trigger, "Vel", "TRIGGER VEL");
     setupKnob (range, "Range", juce::String::fromUTF8 ("WINDOW \xc2\xb1").toRawUTF8());
     setupKnob (jump, "Jump", "JUMP");
+    setupKnob (velOfs, "VelOfs", "VEL OFFSET");
+    setupKnob (channel, "Chan", "CHANNEL");
+    setupKnob (ccNum, "CC", "CC NUMBER");
+    setupKnob (ccVal, "CCVal", "CC VALUE");
 
     trigger.slider.textFromValueFunction = [] (double v) { return juce::String (juce::roundToInt (v)); };
     range.slider.textFromValueFunction = [] (double v)
@@ -204,8 +208,23 @@ WindowPanel::WindowPanel (VeloJumpProcessor& p, int i)
     {
         return (double) s.trim().trimCharactersAtStart ("+").getIntValue();
     };
-    for (auto* k : { &trigger, &range, &jump })
+    velOfs.slider.textFromValueFunction = [] (double v) { return VeloJumpProcessor::signedText (juce::roundToInt (v)); };
+    velOfs.slider.valueFromTextFunction = [] (const juce::String& s) { return (double) VeloJumpProcessor::parseSigned (s); };
+    channel.slider.textFromValueFunction = [] (double v) { return VeloJumpProcessor::channelText (juce::roundToInt (v)); };
+    channel.slider.valueFromTextFunction = [] (const juce::String& s) { return (double) VeloJumpProcessor::parseChannel (s); };
+    ccNum.slider.textFromValueFunction = [] (double v) { return VeloJumpProcessor::ccText (juce::roundToInt (v)); };
+    ccNum.slider.valueFromTextFunction = [] (const juce::String& s) { return (double) VeloJumpProcessor::parseCc (s); };
+    ccVal.slider.textFromValueFunction = [] (double v) { return juce::String (juce::roundToInt (v)); };
+
+    for (auto* k : { &trigger, &range, &jump, &velOfs, &channel, &ccNum, &ccVal })
         k->slider.updateText();
+    jump.slider.getProperties().set ("bipolar", true);
+    velOfs.slider.getProperties().set ("bipolar", true);
+
+    velOfs.slider.setTooltip ("Added to the harmonic note's velocity: negative is softer, positive louder");
+    channel.slider.setTooltip ("MIDI channel for the harmonic note: Same keeps the played note's channel");
+    ccNum.slider.setTooltip ("Controller sent just before the harmonic note starts (Off = none)");
+    ccVal.slider.setTooltip ("Value of that controller while the harmonic note sounds; it returns to 0 when the note ends");
 
     trigger.slider.setTooltip ("The velocity at the centre of the window");
     range.slider.setTooltip ("How far either side of the trigger velocity still counts");
@@ -247,7 +266,7 @@ void WindowPanel::refreshText()
 {
     const auto w = processor.readWindow (index);
     if (w.enabled == shown.enabled && w.low() == shown.low() && w.high() == shown.high()
-        && w.jump == shown.jump && ! intervalLabel.getText().isEmpty())
+        && w.jump == shown.jump && w.cc == shown.cc && ! intervalLabel.getText().isEmpty())
         return;
 
     shown = w;
@@ -256,9 +275,10 @@ void WindowPanel::refreshText()
                        juce::dontSendNotification);
 
     const float a = w.enabled ? 1.0f : 0.4f;
-    for (auto* k : { &trigger, &range, &jump })
+    for (auto* k : { &trigger, &range, &jump, &velOfs, &channel, &ccNum, &ccVal })
     {
-        k->slider.getProperties().set ("alpha", a);
+        const bool unused = k == &ccVal && w.cc == kCcOff;   // no CC chosen: its value doesn't matter
+        k->slider.getProperties().set ("alpha", unused ? a * 0.45f : a);
         k->slider.setAlpha (w.enabled ? 1.0f : 0.75f);
         k->slider.repaint();
     }
@@ -277,6 +297,24 @@ void WindowPanel::setLit (float brightness)
 }
 
 void WindowPanel::paint (juce::Graphics& g)
+{
+    paintPanel (g);
+
+    // "HARMONIC NOTE" divider above the controls that shape the transposed note
+    const auto h = harmonicHeading.toFloat();
+    g.setColour (kDim.withAlpha (0.3f));
+    g.fillRect (h.getX(), h.getCentreY(), h.getWidth(), 1.0f);
+    const auto text = juce::String ("HARMONIC NOTE");
+    const auto font = juce::FontOptions (11.0f, juce::Font::bold);
+    const float tw = juce::GlyphArrangement::getStringWidth (juce::Font (font), text) + 12.0f;
+    g.setColour (kPanel);
+    g.fillRect (h.withSizeKeepingCentre (tw, h.getHeight()));
+    g.setColour (shown.enabled ? accent.withAlpha (0.9f) : kDim);
+    g.setFont (font);
+    g.drawText (text, h, juce::Justification::centred);
+}
+
+void WindowPanel::paintPanel (juce::Graphics& g)
 {
     auto r = getLocalBounds().toFloat();
     g.setColour (kPanel);
@@ -318,21 +356,34 @@ void WindowPanel::resized()
     ledBounds = juce::Rectangle<float> (14.0f, 0.0f, 18.0f, 18.0f).withCentre ({ 22.0f, (float) header.getCentreY() });
     onButton.setBounds (header.removeFromRight (52).withSizeKeepingCentre (52, 22));
 
-    r.removeFromTop (10);
-    auto row = r.removeFromTop (106);
-    const int half = row.getWidth() / 2;
-    for (auto* k : { &trigger, &range })
+    auto pair = [&r] (Knob& left, Knob& right, int height)
     {
-        auto cell = row.removeFromLeft (half);
-        k->label.setBounds (cell.removeFromTop (14));
-        k->slider.setBounds (cell);
-    }
-    spanLabel.setBounds (r.removeFromTop (18));
+        auto row = r.removeFromTop (height);
+        const int half = row.getWidth() / 2;
+        for (auto* k : { &left, &right })
+        {
+            auto cell = row.removeFromLeft (half);
+            k->label.setBounds (cell.removeFromTop (14));
+            k->slider.setBounds (cell);
+        }
+    };
 
-    r.removeFromTop (10);
+    r.removeFromTop (8);
+    pair (trigger, range, 96);
+    spanLabel.setBounds (r.removeFromTop (16));
+
+    r.removeFromTop (6);
     jump.label.setBounds (r.removeFromTop (14));
-    intervalLabel.setBounds (r.removeFromBottom (20));
-    jump.slider.setBounds (r.withSizeKeepingCentre (juce::jmin (r.getWidth(), 120), r.getHeight()));
+    auto jumpArea = r.removeFromTop (96);
+    jump.slider.setBounds (jumpArea.withSizeKeepingCentre (juce::jmin (jumpArea.getWidth(), 110), jumpArea.getHeight()));
+    intervalLabel.setBounds (r.removeFromTop (20));
+
+    r.removeFromTop (8);
+    harmonicHeading = r.removeFromTop (20);
+    r.removeFromTop (4);
+    pair (velOfs, channel, 84);
+    r.removeFromTop (4);
+    pair (ccNum, ccVal, 84);
 }
 
 //==============================================================================
@@ -350,7 +401,7 @@ VeloJumpEditor::VeloJumpEditor (VeloJumpProcessor& p)
     }
     seenNotes = p.activity.noteCount.load();
 
-    setSize (780, 530);
+    setSize (780, 690);
     startTimerHz (30);
 }
 

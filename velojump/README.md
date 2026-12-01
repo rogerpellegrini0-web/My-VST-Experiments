@@ -2,9 +2,11 @@
 
 VeloJump is a MIDI processor for Cubase. It reads the velocity of each note you play. When
 the velocity lands inside one of four windows, it moves the note up by that window's jump.
-For example, hit a note harder and it sounds an octave higher.
+For example, hit a note harder and it sounds an octave higher. Each window can also make
+the jumped ("harmonic") note softer or louder, send a controller (CC) while it sounds, and
+send it on a different MIDI channel.
 
-![VeloJump: window 2 lit after a note at velocity 108; window 4 switched off](docs/screenshot.png)
+![VeloJump: window 2 lit after a note at velocity 108, sending CC 74 on channel 5; window 4 switched off](docs/screenshot.png)
 
 ## The four windows
 
@@ -18,6 +20,15 @@ Each window has:
 | **Jump** | Semitones added to the note (−48 to +48). The interval is named underneath. **H***n* means the jump lands on the *n*th harmonic of the played note |
 | **Indicator** | Lights while a note this window has transposed is held. Even a very short note lights it for a moment |
 
+Under **Harmonic note**, these controls shape the transposed note:
+
+| Control | What it does |
+|---|---|
+| **Vel Offset** | Added to the played velocity (−126 to +126). Negative makes the harmonic note softer, positive louder. The result stays within 1–127. Default −20, so a note hit at 96 sounds at 76 |
+| **Channel** | MIDI channel for the harmonic note: **Same** (the channel you played on) or **Ch 1–16** |
+| **CC Number** | A controller (CC 0–119) to send with the harmonic note, or **Off** (the default) |
+| **CC Value** | The value that controller is set to just **before** the harmonic note starts. It goes back to **0** just **after** the note ends (its note-off) |
+
 Default settings (harder playing reaches higher harmonics):
 
 | Window | Velocities | Jump |
@@ -27,7 +38,8 @@ Default settings (harder playing reaches higher harmonics):
 | 3 | 115 ± 3 (112–118) | +24, two octaves (H4) |
 | 4 | 123 ± 4 (119–127) | +28, two octaves + major 3rd (H5) |
 
-Velocities below 92 (and the gaps 101 and 111) play untransposed.
+Velocities below 92 (and the gaps 101 and 111) play untransposed. Every window starts with
+Vel Offset −20, CC Off and Channel Same.
 
 The strip at the top shows the four windows on the velocity scale. A white line marks the
 last velocity you played, and the header names the window it triggered.
@@ -38,10 +50,22 @@ last velocity you played, and the header names the window it triggered.
   lowest-numbered window wins.
 - **Held notes keep their jump.** Every note-off goes to the same note as its note-on,
   even if you change a window while the note is held. No notes hang.
+- **Settings are fixed when the note starts.** The harmonic note's channel and CC are
+  remembered, so its note-off and its CC reset go where the note-on went, even if you
+  change a window while the note is held.
+- **Shared CCs:** if several harmonic notes on the same channel use the same CC, it returns
+  to 0 when the *last* of them ends. That way a note that is still sounding doesn't have
+  its CC pulled out from under it.
+- The CC is sent on the harmonic note's channel. Pick a CC your synth responds to (CC 74
+  brightness or CC 1 mod wheel, say) or one you've mapped to a parameter.
 - **Out of range:** if a jump would go past MIDI note 127 (or below 0), the note plays
-  untransposed.
-- **Everything else passes through:** sustain pedal, mod wheel, pitch bend, channel
-  aftertouch and other controllers. Polyphonic aftertouch follows its transposed note.
+  untransposed, with no velocity offset, CC or channel change.
+- **All Notes Off / All Sound Off** ends every held note, including harmonic notes on other
+  channels, and returns their CCs to 0.
+- **Everything else passes through** on its own channel: sustain pedal, mod wheel, pitch
+  bend, channel aftertouch and other controllers. Polyphonic aftertouch follows its
+  transposed note. If you send harmonic notes to another channel, keep in mind that the
+  sustain pedal and pitch bend are **not** copied to that channel.
 - Each MIDI channel is handled separately, so it works with MPE and split setups too.
 - All settings can be automated, and they're saved with the project.
 
@@ -67,6 +91,11 @@ Tips:
 - To **record**, record on the VeloJump track. That keeps your original playing editable,
   and the jumps are applied on playback. To print the transposed notes instead, record on the
   second track.
+- **Harmonic notes on another channel:** set the receiving track's MIDI channel to **Any**.
+  A track set to a specific channel moves every note onto that channel. To play the
+  harmonic notes on a separate instrument, give that instrument its own track with MIDI
+  input **VeloJump**, and use the track's *Input Transformer* (Inspector) to let through
+  only the harmonic channel. Filter the first track the same way to keep out that channel.
 - *MIDI Thru Active* must be on (Studio → Studio Setup → MIDI). It is on by default.
 
 ## Installing on Windows
