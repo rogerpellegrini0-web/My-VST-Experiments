@@ -152,7 +152,8 @@ Other MIDI: pitch bend (range adjustable) and the sustain pedal.
 
 **Sympathetic** strings are 12 undriven strings shared by all voices, like a sitar's taraf
 strings or the open strings of a harp or a pedalled piano. Everything you play excites them,
-and they ring on wherever their tuning matches the music, leaving a shimmering, stereo halo.
+and they ring on wherever their tuning matches the music, leaving a shimmering halo, laid
+out low strings left to high strings right.
 
 - **Key** and **Tuning** (chromatic, drone on tonic and fifth, major, minor, pentatonic)
   set what they're tuned to. Set the key to the key of the music.

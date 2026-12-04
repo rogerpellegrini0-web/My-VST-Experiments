@@ -474,6 +474,20 @@ int main (int argc, char** argv)
         check (inKey > -70.0 && inKey > outKey + 10.0, "sympathetic: in-key notes ring on, out-of-key much less");
         check (std::fabs (1200.0 * std::log2 (pitchIn / 220.0)) < 10.0, "sympathetic: rings at the played pitch");
         check (off < -150.0, "sympathetic: Mix 0 adds nothing");
+
+        // stereo layout: low strings left, high strings right (chromatic C3..B3)
+        auto balance = [&] (int note) {
+            Engine eng; eng.prepare (fs, 256);
+            Params p; p.bodyMix = 0; p.vibratoDepth = 0; p.decay = 0.4f; p.release = 0.05f;
+            p.symMix = 1.0f; p.symKey = 0; p.symTuning = 0; p.symDecay = 6.0f;
+            eng.setParams (p);
+            Render rr = renderNote (eng, note, 0.9f, fs, 0.3, 1.5);
+            double el = 0, er = 0;
+            for (int i = (int) (0.8 * fs); i < (int) (1.8 * fs); ++i) { el += (double) rr.L[(size_t) i] * rr.L[(size_t) i]; er += (double) rr.R[(size_t) i] * rr.R[(size_t) i]; }
+            return 10.0 * std::log10 ((er + 1e-20) / (el + 1e-20)); };
+        const double dBal = balance (50), aBal = balance (57);
+        std::printf ("  sympathetic ring, right-minus-left: D3 %+.1f dB, A3 %+.1f dB\n", dBal, aBal);
+        check (dBal < -1.0 && aBal > 1.0, "sympathetic: low strings left, high strings right");
     }
 
     // ---------------------------------------------------------------- polyphony

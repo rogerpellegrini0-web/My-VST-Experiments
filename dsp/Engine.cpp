@@ -105,7 +105,7 @@ void SympatheticStrings::configure (int key, int tuning, float decaySeconds)
         const bool doubled = i >= 7 && tuning == 1;                   // drone doubles: slightly detuned
         midi[i] = 48.0f + (float) (key + kSymTunings[tuning][i]) + (doubled ? 0.04f * (i % 2 == 0 ? 1.0f : -1.0f) : 0.0f);
     }
-    bank.configure (midi, kStrings, decaySeconds, 0.5f, 0.0f);
+    bank.configure (midi, kStrings, decaySeconds, 0.5f, 0.0f, true);   // low strings left, high strings right
 }
 
 void SympatheticStrings::process (const float* in, float* outL, float* outR, int n, float mix)
