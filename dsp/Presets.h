@@ -50,7 +50,8 @@ inline std::vector<Preset> factoryPresets()
         p.exciter = E::Pluck; p.resonator = R::String;
         p.tone = 0.42f; p.noise = 0.08f; p.position = 0.7f;
         p.decay = 6.5f; p.damping = 0.45f; p.stiffness = 0.12f; p.release = 1.2f;
-        p.vibratoDepth = 0.0f; p.bodyMix = 0.3f; p.bodySize = 0.75f; });
+        p.vibratoDepth = 0.0f; p.bodyMix = 0.3f; p.bodySize = 0.75f; p.polyVoices = 32;
+        });
 
     add ("Realistic", "Hammered Dulcimer", [] (Params& p) {
         p.exciter = E::Pluck; p.resonator = R::String;
@@ -143,7 +144,8 @@ inline std::vector<Preset> factoryPresets()
         p.exciter = E::Pluck; p.resonator = R::String;
         p.tone = 0.45f; p.noise = 0.08f; p.position = 0.5f;
         p.decay = 12.0f; p.damping = 0.15f; p.stiffness = 0.05f; p.buzz = 0.9f; p.release = 3.0f;
-        p.vibratoDepth = 0.0f; p.bodyMix = 0.5f; p.bodySize = 0.75f; });
+        p.vibratoDepth = 0.0f; p.bodyMix = 0.5f; p.bodySize = 0.75f; p.polyVoices = 32;
+        });
 
     add ("Realistic", "Sarangi", [] (Params& p) {
         p.exciter = E::Bow; p.resonator = R::String;
@@ -159,7 +161,8 @@ inline std::vector<Preset> factoryPresets()
         p.tone = 0.85f; p.noise = 0.05f; p.position = 0.25f;
         p.decay = 4.0f; p.damping = 0.35f; p.stiffness = 0.15f; p.release = 2.0f;
         p.vibratoDepth = 0.0f; p.symMix = 0.35f; p.symTuning = 0; p.symDecay = 5.0f;
-        p.bodyMix = 0.4f; p.bodySize = 0.65f; p.levelDb = 3.0f; });
+        p.bodyMix = 0.4f; p.bodySize = 0.65f; p.levelDb = 3.0f; p.polyVoices = 32;
+        });
 
     add ("Realistic", "Dizi", [] (Params& p) {
         p.exciter = E::Jet; p.resonator = R::OpenTube;
@@ -215,13 +218,15 @@ inline std::vector<Preset> factoryPresets()
         p.exciter = E::Pluck; p.resonator = R::String;
         p.tone = 0.8f; p.noise = 0.05f; p.position = 0.35f;
         p.decay = 8.0f; p.damping = 0.3f; p.stiffness = 0.3f; p.release = 2.5f;
-        p.vibratoDepth = 0.0f; p.bodyMix = 0.2f; p.bodySize = 0.7f; p.strange = 0.5f; p.levelDb = -2.0f; });
+        p.vibratoDepth = 0.0f; p.bodyMix = 0.2f; p.bodySize = 0.7f; p.strange = 0.5f; p.levelDb = -2.0f; p.polyVoices = 32;
+        });
 
     add ("Strange", "Gong Bloom", [] (Params& p) {
         p.exciter = E::Pluck; p.resonator = R::Horn;
         p.tone = 0.55f; p.noise = 0.2f; p.position = 0.3f;
         p.decay = 12.0f; p.damping = 0.3f; p.stiffness = 0.4f; p.release = 2.5f;
-        p.vibratoDepth = 0.0f; p.bodyMix = 0.4f; p.bodySize = 0.95f; p.strange = 0.6f; });
+        p.vibratoDepth = 0.0f; p.bodyMix = 0.4f; p.bodySize = 0.95f; p.strange = 0.6f; p.polyVoices = 32;
+        });
 
     add ("Strange", "Underwater Plates", [] (Params& p) {
         p.exciter = E::Pluck; p.resonator = R::ConicalTube;
@@ -281,7 +286,8 @@ inline std::vector<Preset> factoryPresets()
         p.tone = 0.6f; p.noise = 0.1f; p.position = 0.35f;
         p.decay = 10.0f; p.damping = 0.2f; p.stiffness = 0.2f; p.buzz = 1.0f; p.release = 1.5f;
         p.vibratoDepth = 0.0f; p.symMix = 0.8f; p.symTuning = 4; p.symDecay = 12.0f;
-        p.bodyMix = 0.3f; p.bodySize = 0.8f; p.strange = 0.45f; });
+        p.bodyMix = 0.3f; p.bodySize = 0.8f; p.strange = 0.45f; p.polyVoices = 32;
+        });
 
     add ("Strange", "Buzz Reed Drone", [] (Params& p) {
         p.exciter = E::Reed; p.resonator = R::CylindricalTube;

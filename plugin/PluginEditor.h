@@ -1,15 +1,7 @@
 #pragma once
 
 #include "PluginProcessor.h"
-
-class FilamentLookAndFeel final : public juce::LookAndFeel_V4
-{
-public:
-    FilamentLookAndFeel();
-    void drawRotarySlider (juce::Graphics&, int x, int y, int w, int h, float pos,
-                           float startAngle, float endAngle, juce::Slider&) override;
-    juce::Colour accent { 0xffe0a64b };
-};
+#include "common/FilamentLookAndFeel.h"
 
 class FilamentEditor final : public juce::AudioProcessorEditor, private juce::Timer
 {

@@ -104,7 +104,7 @@ build applies it automatically.
 
 ## Playing it from a keyboard
 
-- **Mode:** *Poly* (16 voices), *Mono* (one voice, every note re-articulates) or
+- **Mode:** *Poly 16 / Poly 32 / Poly 64* (that many voices), *Mono* (one voice, every note re-articulates) or
   *Legato* (one voice; overlapping notes slur without a new attack, so the string
   or air column keeps vibrating and only its length changes). In Mono and Legato the
   last note pressed sounds, and releasing it falls back to a key still held.
@@ -186,12 +186,32 @@ that all 25 pairings are stable, level-matched and release cleanly, and it rende
 
 Projects saved with version 0.1 (single "Model" menu) load with the matching exciter and resonator.
 
+## Filament Sympathetic (effect)
+
+A second plugin, **Filament Sympathetic**, puts the sympathetic strings on any audio track
+as an insert or send effect. Whatever you feed it excites a bank of undriven strings, and
+the ones tuned to the music ring on as a shimmering halo.
+
+| Control | What it does |
+|---|---|
+| **Key / Tuning** | What the strings are tuned to: Chromatic, Drone (tonic and fifth), Major, Minor, Pentatonic, or Harmonic Series (the overtones of the key note, good for drones) |
+| **Low Octave / Range** | Where the bank starts (C1–C5) and how many octaves it spans (1–4, up to 48 strings) |
+| **Decay / Damping** | How long the strings ring and how quickly their brightness fades |
+| **Clang** | Inharmonicity, like Filament's Strange knob: stretched partials, then bell, gong and metal clang |
+| **Shimmer** | A small fixed detune spread between strings, for a chorused, beating halo |
+| **Excite** | How hard the input drives the strings |
+| **Body Mix / Size** | The same instrument-body resonance as in Filament |
+| **Layout / Width** | *Lo → Hi*: low strings on the left, high strings on the right (like facing a harp); *Alternate*: zig-zag across the stereo field. Width sets the spread |
+| **Mix / Output** | Dry/wet balance (use 100 % on a send) and output level |
+
+At Mix 0 the input passes through untouched.
+
 ## Installing on Windows (Cubase)
 
 1. Open this repository on GitHub and go to **Actions → Build**. Pick the latest
    successful run and download the **Filament-Windows-x64** artifact (a zip).
-2. Unzip it. Copy the whole **`Filament.vst3`** folder to
-   `C:\Program Files\Common Files\VST3\`
+2. Unzip it. Copy the whole **`Filament.vst3`** folder (and **`Filament Sympathetic.vst3`**
+   for the effect) to `C:\Program Files\Common Files\VST3\`
 3. In Cubase, open **Studio → VST Plug-in Manager** and click *Rescan*, or just restart Cubase.
 4. Add an instrument track and choose **Filament** (it's listed under *My VST Experiments*).
 
