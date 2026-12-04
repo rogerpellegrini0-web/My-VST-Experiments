@@ -59,6 +59,8 @@ enum class ChaseMode
 
 enum class LaneMode { Gate, Trigger };
 
+enum class SwingUnit { Sixteenth, Eighth };   // the note value that is swung
+
 struct Settings
 {
     double latencyBudgetMs   = 100.0;   // reported to the host; change only while stopped
@@ -76,6 +78,15 @@ struct Settings
     ChaseMode chase          = ChaseMode::Burst;
     double chaseIntervalMs   = 10.0;    // spacing of burst clocks (a Moon 568 misses some at 5 ms)
     bool   resetOnStop       = false;
+
+    // Swing / shuffle: in each pair of swing units (e.g. two 16ths), the first unit is
+    // stretched to swingPercent of the pair and the second squeezed into the rest.
+    // 50 % = straight, 66.7 % = triplet feel, 75 % = dotted. Downbeats, every pair start
+    // and pattern starts stay on the grid; only the clocks in between move. If the clock
+    // resolution can't express the unit (e.g. 1/8 clock with 1/16 swing, triplet clocks),
+    // swing has no effect.
+    double    swingPercent   = 50.0;
+    SwingUnit swingOn        = SwingUnit::Sixteenth;
     bool   resyncEachPattern = false;   // send a reset before every pattern start too
 
     std::array<LaneMode, kNumLanes> laneMode { LaneMode::Gate, LaneMode::Gate, LaneMode::Gate, LaneMode::Gate };
@@ -133,6 +144,10 @@ public:
     // Status for the UI (approximate, any thread).
     bool    isWaitingForPattern() const noexcept { return pendingStart && waitingForPattern; }
     int64_t lastClockedStep() const noexcept { return lastStep; }
+
+    // Song position (beats) of step k's clock, with swing applied.
+    double stepPpq (int64_t k) const noexcept;
+    bool   swingActive() const noexcept;
     int     droppedEvents() const noexcept { return dropped; }
 
     // Where the last start (or jump) landed, for the UI: how far past a step boundary the
@@ -146,6 +161,13 @@ public:
         bool    waiting = false;    // waiting for the next pattern start instead
     };
     StartInfo lastStart() const noexcept { return startInfo; }
+
+    // Activity, for indicator lights: how many pulses / gate-ons each output has sent
+    // (counted when they actually go out), whether the sequence is running, and which
+    // pattern step (0-based) was last clocked.
+    uint32_t outputActivity (int out) const noexcept { return activity[(size_t) out]; }
+    bool     isRunning() const noexcept { return running; }
+    int      currentPatternStep() const noexcept { return running && lastStep >= 0 ? phaseOf (lastStep) : -1; }
 
 private:
     enum class EvType : uint8_t { Pulse, GateOn, GateOff };
@@ -200,6 +222,7 @@ private:
     std::array<int, kNumLanes> held {};
 
     StartInfo startInfo;
+    std::array<uint32_t, kNumOutputs> activity {};
     double    currentBpm = 120.0;
 };
 

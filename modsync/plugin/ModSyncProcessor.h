@@ -74,6 +74,11 @@ public:
     std::atomic<int>    startCount { 0 }, startStepIndex { 0 }, startChase { 0 };
     std::atomic<double> startMsAfterStep { 0.0 };
     std::atomic<bool>   startWaited { false };
+
+    // For the indicator lights
+    std::array<std::atomic<uint32_t>, modsync::kNumOutputs> outputActivity {};
+    std::atomic<int>  patternStep { -1 };       // 0-based step of the pattern last clocked, -1 = not running
+    std::atomic<int>  patternLength { 16 };
     double activeLatencyMs() const noexcept { return latencyMsActive.load(); }
     bool   latencyChangePending() const;
 

@@ -1,4 +1,4 @@
-# ModSync: Cubase → modular sync for the Moon 568 / Q960 rig
+# Robotmakers ModSync: Cubase → modular sync for the Moon 568 / Q960 rig
 
 ModSync is a VST3 instrument that makes Cubase the clock for the modular. It sends
 clock, reset and gates as **sample-accurate pulses on audio outputs**, so nothing goes
@@ -19,6 +19,22 @@ It covers the three problems:
 ![ModSync editor](docs/editor.png)
 
 ---
+
+## The window
+
+The window shows **ROBOTMAKERS MODSYNC** with indicator lights along the top (CLOCK,
+RESET, RUN, BAR, CHASE, WAIT), the current **pattern step**, a **Moon 568 preset** button
+and a **MIDI lanes…** button that opens the lane settings in their own small window.
+Below are panels of knobs (double-click for the default) for Timing, Swing, Sequencer and
+Outputs, the Q960 graph and the calibration panel.
+
+## Swing / shuffle
+
+The **Swing** knob (50 % = straight, 66.7 % = triplet feel, 75 % max) delays every
+second clock pulse; **Swing On** picks 1/16 or 1/8. Everything the 568 does follows its
+clock, so the voices and the Q960 swing together, and the Advance keeps them on the swung
+grid. Beats and pattern starts never move, so resets, the home step and the Q960's stage
+9 work as before. It can be automated in Cubase. MIDI lanes follow Cubase's own timing.
 
 ## 1. The patch
 
@@ -250,6 +266,8 @@ with a slow CV, the 511AC and the voices. They check:
   step 1 on every downbeat (the first included) and step 32 on the last 16th
 * random block sizes and tempo changes keep every clock to the sample
 * MIDI lanes handle advance, retrigger and note-off
+* swung clocks land exactly on their swung positions (1/16 and 1/8, 60–75 %), beats and
+  pattern starts don't move, and chased starts, loops and per-pattern resets stay right
 * the MIDI meter finds a simulated converter's delay and jitter (also with AC inputs,
   mid-bar starts, other tempos, and no host MIDI delay compensation)
 

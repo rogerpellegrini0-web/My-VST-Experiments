@@ -62,6 +62,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout ModSyncProcessor::createLayo
            juce::StringArray { "Wait for pattern start", "Chase (fast clocks)" }, 1));
     l.add (std::make_unique<APF> (id ("resetLead"),     "Reset Lead",     range (0.5f, 30.0f, 0.1f), 10.0f, msAttr (1)));
     l.add (std::make_unique<APF> (id ("chaseInterval"), "Chase Interval", range (0.5f, 30.0f, 0.1f), 10.0f, msAttr (1)));
+    l.add (std::make_unique<APF> (id ("swing"), "Swing", range (50.0f, 75.0f, 0.1f), 50.0f,
+           juce::AudioParameterFloatAttributes().withStringFromValueFunction (
+               [] (float v, int) { return v <= 50.05f ? juce::String ("straight") : juce::String (v, 1) + " %"; })));
+    l.add (std::make_unique<juce::AudioParameterChoice> (id ("swingOn"), "Swing On", juce::StringArray { "1/16", "1/8" }, 0));
     l.add (std::make_unique<juce::AudioParameterBool>   (id ("resync"),      "Reset Every Pattern", false));
     l.add (std::make_unique<juce::AudioParameterBool>   (id ("resetOnStop"), "Reset On Stop", false));
 
@@ -149,6 +153,8 @@ Settings ModSyncProcessor::readSettings() const
     s.chaseIntervalMs   = v ("chaseInterval");
     s.resyncEachPattern = v ("resync") > 0.5f;
     s.resetOnStop       = v ("resetOnStop") > 0.5f;
+    s.swingPercent      = v ("swing");
+    s.swingOn           = (int) v ("swingOn") == 0 ? SwingUnit::Sixteenth : SwingUnit::Eighth;
     s.pulseMs           = v ("pulseWidth");
     s.level             = v ("level");
     for (int i = 0; i < kNumLanes; ++i)
@@ -229,6 +235,10 @@ void ModSyncProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
 
     engine.process (t, notes.data(), (int) notes.size(), outs, kNumOutputs, n);
     waiting = engine.isWaitingForPattern();
+    for (int i = 0; i < kNumOutputs; ++i)
+        outputActivity[(size_t) i].store (engine.outputActivity (i), std::memory_order_relaxed);
+    patternStep = engine.currentPatternStep();
+    patternLength = engine.settings().patternSteps;
     {
         const auto si = engine.lastStart();
         if (si.count != startCount.load())

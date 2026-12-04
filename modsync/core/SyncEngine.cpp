@@ -243,14 +243,40 @@ void SyncEngine::stopAt (int sampleOffset)
     pendingStart = waitingForPattern = running = false;
 }
 
-void SyncEngine::runSegment (int start, int end, double ppqAtStart, double ppqPerSample)
+bool SyncEngine::swingActive() const noexcept
+{
+    if (cfg.swingPercent <= 50.0 + 1e-9)
+        return false;
+    const double unitSteps = (cfg.swingOn == SwingUnit::Sixteenth ? 0.25 : 0.5) * cfg.stepsPerBeat;
+    return unitSteps >= 1.0 - 1e-9 && std::abs (unitSteps - std::round (unitSteps)) < 1e-9;
+}
+
+double SyncEngine::stepPpq (int64_t k) const noexcept
 {
     const int spb = cfg.stepsPerBeat;
-    int64_t k = (int64_t) std::ceil (ppqAtStart * spb - 1e-6);
-    k = std::max (k, lastStep + 1);
+    if (! swingActive())
+        return (double) k / spb;
+
+    // Piecewise-linear time warp over each group of two swing units.
+    const int64_t u = (int64_t) std::llround ((cfg.swingOn == SwingUnit::Sixteenth ? 0.25 : 0.5) * spb);
+    const int64_t group = 2 * u;
+    const int64_t x = ((k % group) + group) % group;
+    const int64_t g0 = k - x;
+    const double s = std::clamp (cfg.swingPercent / 100.0, 0.5, 0.75);
+    const double y = x < u ? (double) x * 2.0 * s
+                           : 2.0 * s * (double) u + (double) (x - u) * (2.0 - 2.0 * s);
+    return ((double) g0 + y) / spb;
+}
+
+void SyncEngine::runSegment (int start, int end, double ppqAtStart, double ppqPerSample)
+{
+    // Steps are visited in order from the last one handled. With swing a step's clock can
+    // fall after the step's grid position, so it can't be skipped just because the block
+    // starts past its grid position.
+    int64_t k = lastStep + 1;
     for (;; ++k)
     {
-        const double stepPpq = (double) k / spb;
+        const double stepPpq = this->stepPpq (k);
         int off = start + (int) std::floor ((stepPpq - ppqAtStart) / ppqPerSample + 1e-9);
         if (off >= end)
             break;
@@ -344,8 +370,8 @@ void SyncEngine::render (float* const* out, int numOutputs, int numSamples)
             const auto& ev = events[e++];
             switch (ev.type)
             {
-                case EvType::Pulse:   pulseEnd[ev.out] = std::max (pulseEnd[ev.out], ev.time + ev.width); break;
-                case EvType::GateOn:  gateHigh[ev.out] = true;  break;
+                case EvType::Pulse:   pulseEnd[ev.out] = std::max (pulseEnd[ev.out], ev.time + ev.width); ++activity[ev.out]; break;
+                case EvType::GateOn:  gateHigh[ev.out] = true; ++activity[ev.out]; break;
                 case EvType::GateOff: gateHigh[ev.out] = false; break;
             }
         }

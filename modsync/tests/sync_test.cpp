@@ -131,6 +131,13 @@ struct Harness
         }
     }
 
+    // Where the 568 should play a clock at song position `ppq` (hardware time).
+    double expectedHwAt (double ppq) const
+    {
+        const double tauStep = tauAtPlay + (ppq - ppqAtPlay) * 60.0 / bpm * sr;
+        return tauStep + eng.latencySamples() - s.advanceMs * sr / 1000.0 + rig.outLatency + rig.respond568;
+    }
+
     // Where the 568 should play step k (hardware time), for a run started with play().
     double expectedHw (long long step) const
     {
@@ -584,6 +591,97 @@ static void testResetIsFirstStep()
     }
 }
 
+// Swung position of step k, worked out independently: with swing s on a unit of u steps,
+// within each pair of units the first unit lasts 2*s*u steps and the second the rest.
+static double swungPpq (long long k, double s, int u, int spb)
+{
+    const long long group = 2LL * u;
+    const long long x = ((k % group) + group) % group;
+    const double y = x < u ? 2.0 * s * (double) x : 2.0 * s * u + (2.0 - 2.0 * s) * (double) (x - u);
+    return ((double) (k - x) + y) / spb;
+}
+
+static void testSwing()
+{
+    section ("swing / shuffle on the clock");
+    struct Case { double swing; SwingUnit unit; int u; };
+    for (Case c : { Case { 60.0, SwingUnit::Sixteenth, 1 }, Case { 66.7, SwingUnit::Sixteenth, 1 },
+                    Case { 75.0, SwingUnit::Sixteenth, 1 }, Case { 66.7, SwingUnit::Eighth, 2 } })
+    {
+        Harness h;
+        h.s.swingPercent = c.swing;
+        h.s.swingOn = c.unit;
+        h.init();
+        h.runSamples (4800);
+        h.play (0.0);
+        h.runSamples ((long long) (h.sps() * 32.5));
+        h.stopAndFlush();
+        double worst = 0.0; int wrongIndex = 0, minGapMs = 100000;
+        for (size_t i = 0; i < h.rig.clocks.size(); ++i)
+        {
+            const double want = h.expectedHwAt (swungPpq ((long long) i, c.swing / 100.0, c.u, 4));
+            worst = std::max (worst, std::abs (h.rig.clocks[i].hw - want));
+            if (h.rig.clocks[i].index != (int) (i % 16)) ++wrongIndex;
+            if (i > 0) minGapMs = std::min (minGapMs, (int) ((h.rig.clocks[i].hw - h.rig.clocks[i - 1].hw) * 1000 / h.sr));
+        }
+        std::printf ("  swing %.1f %% on %s: %zu clocks, worst %.1f samples off, shortest gap %d ms\n",
+                     c.swing, c.u == 1 ? "1/16" : "1/8", h.rig.clocks.size(), worst, minGapMs);
+        CHECK (h.rig.clocks.size() == 33, "clocks %zu", h.rig.clocks.size());
+        CHECK (worst <= 1.0, "clock off its swung position by %.1f samples", worst);
+        CHECK (wrongIndex == 0, "%d wrong steps", wrongIndex);
+        // the downbeat of every beat stays on the grid
+        for (size_t i = 0; i < h.rig.clocks.size(); i += 4)
+            CHECK (std::abs (h.rig.clocks[i].hw - h.expectedHw ((long long) i)) <= 1, "beat at step %zu moved", i);
+    }
+
+    // a mid-pattern start on a swung step, a cycle loop and per-pattern resets with swing
+    {
+        Harness h;
+        h.s.swingPercent = 62.0;
+        h.init();
+        h.runSamples (4800);
+        h.play (1.25);                        // step 5, a swung (odd) step
+        h.runSamples ((long long) (h.sps() * 10));
+        h.stopAndFlush();
+        bool found = false;
+        for (const auto& c : h.rig.clocks)
+            if (std::abs (c.hw - h.expectedHwAt (swungPpq (5, 0.62, 1, 4))) <= 1) { found = true; CHECK (c.index == 5, "played %d", c.index); }
+        CHECK (found, "no clock on swung step 5 after a chased start");
+    }
+    {
+        Harness h;
+        h.s.swingPercent = 70.0;
+        h.s.resyncEachPattern = true;
+        h.looping = true; h.loopStart = 0.0; h.loopEnd = 4.0;
+        h.init();
+        h.runSamples (4800);
+        h.play (0.0);
+        h.runSamples ((long long) (h.sps() * 16 * 3 + h.sps() * 0.5));
+        h.stopAndFlush();
+        CHECK (h.rig.clocks.size() == 49, "loop clocks %zu", h.rig.clocks.size());
+        for (size_t i = 0; i < h.rig.clocks.size(); ++i)
+        {
+            CHECK (h.rig.clocks[i].index == (int) (i % 16), "loop clock %zu index %d", i, h.rig.clocks[i].index);
+            if (i % 16 != 0)
+            {
+                const double d = (double) (h.rig.clocks[i].hw - h.rig.clocks[i - 1].hw) / h.sps();
+                const double want = (i % 2 == 1) ? 1.4 : 0.6;
+                CHECK (std::abs (d - want) < 0.002, "loop gap %zu = %.3f steps (want %.1f)", i, d, want);
+            }
+        }
+    }
+    {
+        // swing has no effect when the clock can't express it (1/8 clock, 1/16 swing)
+        SyncEngine e;
+        Settings s;
+        s.stepsPerBeat = 2;
+        s.swingPercent = 66.0;
+        e.prepare (48000.0, 512);
+        e.setSettings (s);
+        CHECK (! e.swingActive() && std::abs (e.stepPpq (1) - 0.5) < 1e-12, "1/16 swing on a 1/8 clock should be ignored");
+    }
+}
+
 static void testMoon568HomeStep()
 {
     // The real 568: a reset parks it on step 1 silently. With the music programmed from
@@ -818,6 +916,7 @@ int main()
     testResetNeedsExtraClock();
     testChaseIntervalVsSlowClockInput();
     testMoon568HomeStep();
+    testSwing();
     testJitterFreeWithOddBlocksAndTempoChange();
     testLanes();
     testMidiLatencyMeter();
