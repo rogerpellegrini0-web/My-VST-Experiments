@@ -54,51 +54,6 @@ namespace
 }
 
 //==============================================================================
-FilamentLookAndFeel::FilamentLookAndFeel()
-{
-    setColour (juce::Slider::textBoxTextColourId, kText);
-    setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
-    setColour (juce::Label::textColourId, kText);
-    setColour (juce::ComboBox::backgroundColourId, kPanel);
-    setColour (juce::ComboBox::outlineColourId, kDim.withAlpha (0.4f));
-    setColour (juce::ComboBox::textColourId, kText);
-    setColour (juce::ComboBox::arrowColourId, kText);
-    setColour (juce::PopupMenu::backgroundColourId, kPanel);
-    setColour (juce::PopupMenu::textColourId, kText);
-}
-
-void FilamentLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, float pos,
-                                            float startAngle, float endAngle, juce::Slider& s)
-{
-    const auto bounds = juce::Rectangle<int> (x, y, w, h).toFloat().reduced (6.0f);
-    const float radius = juce::jmin (bounds.getWidth(), bounds.getHeight()) * 0.5f;
-    const auto  centre = bounds.getCentre();
-    const float angle  = startAngle + pos * (endAngle - startAngle);
-    const float alpha  = s.isEnabled() ? 1.0f : 0.3f;
-    const float track  = juce::jmax (2.5f, radius * 0.14f);
-
-    juce::Path bg;
-    bg.addCentredArc (centre.x, centre.y, radius - track, radius - track, 0.0f, startAngle, endAngle, true);
-    g.setColour (kDim.withAlpha (0.35f * alpha));
-    g.strokePath (bg, juce::PathStrokeType (track, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-
-    juce::Path val;
-    val.addCentredArc (centre.x, centre.y, radius - track, radius - track, 0.0f, startAngle, angle, true);
-    const auto custom = s.getProperties()["accent"];
-    g.setColour ((custom.isVoid() ? accent : juce::Colour ((juce::uint32) (int) custom)).withAlpha (alpha));
-    g.strokePath (val, juce::PathStrokeType (track, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-
-    const float inner = radius - track * 2.2f;
-    g.setColour (kPanel.brighter (0.15f).withAlpha (alpha));
-    g.fillEllipse (centre.x - inner, centre.y - inner, inner * 2.0f, inner * 2.0f);
-
-    juce::Path pointer;
-    pointer.addRoundedRectangle (-1.5f, -inner, 3.0f, inner * 0.55f, 1.5f);
-    g.setColour (kText.withAlpha (alpha));
-    g.fillPath (pointer, juce::AffineTransform::rotation (angle).translated (centre));
-}
-
-//==============================================================================
 FilamentEditor::FilamentEditor (FilamentProcessor& p)
     : AudioProcessorEditor (p), processor (p),
       keyboard (p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard)
@@ -159,7 +114,7 @@ FilamentEditor::FilamentEditor (FilamentProcessor& p)
     sections.push_back ({ "BODY / OUT", { make ("bodyMix", "Body Mix"), make ("bodySize", "Body Size"),
                                           make ("level", "Level") }, {} });
 
-    modeBox.addItemList ({ "Poly", "Mono", "Legato" }, 1);
+    modeBox.addItemList (FilamentProcessor::voiceModeNames(), 1);
     addAndMakeVisible (modeBox);
     modeLabel.setFont (juce::FontOptions (13.0f, juce::Font::bold));
     modeLabel.setJustificationType (juce::Justification::centred);
@@ -294,7 +249,7 @@ void FilamentEditor::updateForModel()
     setLabel ("wheelBreath", sustained ? juce::String::fromUTF8 ("Wheel \xe2\x86\x92 Breath") : juce::String());
     setLabel ("exprCurve",   sustained ? juce::String ("Curve") : juce::String());
     setLabel ("growl",       sustained ? juce::String ("Growl") : juce::String());
-    setLabel ("glide",       currentMode != 0 ? juce::String ("Glide") : juce::String());
+    setLabel ("glide",       currentMode >= 3 ? juce::String ("Glide") : juce::String());   // Mono / Legato
     setLabel ("velBite",     sustained ? juce::String::fromUTF8 ("Vel \xe2\x86\x92 Bite") : juce::String());
     repaint();
 }

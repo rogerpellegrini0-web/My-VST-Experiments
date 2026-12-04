@@ -65,6 +65,7 @@ struct Params
 
     // Playing
     VoiceMode voiceMode = VoiceMode::Poly;
+    int   polyVoices   = 16;    // voices available in Poly mode (16, 32 or 64)
     float glide        = 0.0f;  // seconds (mono / legato)
 
     // Expression (keyboard-friendly breath control)

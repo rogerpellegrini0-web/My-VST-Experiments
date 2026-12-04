@@ -43,6 +43,8 @@ public:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     static juce::StringArray exciterNames();
     static juce::StringArray resonatorNames();
+    static juce::StringArray voiceModeNames();
+    static int voiceModeIndex (filament::VoiceMode mode, int polyVoices);
 
     juce::AudioProcessorValueTreeState apvts;
     juce::MidiKeyboardState keyboardState;   // on-screen keyboard

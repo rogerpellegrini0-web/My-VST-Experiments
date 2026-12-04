@@ -7,6 +7,7 @@
 // Usage: filament_render_test [output_dir]
 #include "../dsp/Engine.h"
 #include "../dsp/Presets.h"
+#include "../dsp/SympatheticEffect.h"
 
 #include <cmath>
 #include <cstdio>
@@ -473,6 +474,104 @@ int main (int argc, char** argv)
         check (inKey > -70.0 && inKey > outKey + 10.0, "sympathetic: in-key notes ring on, out-of-key much less");
         check (std::fabs (1200.0 * std::log2 (pitchIn / 220.0)) < 10.0, "sympathetic: rings at the played pitch");
         check (off < -150.0, "sympathetic: Mix 0 adds nothing");
+
+        // stereo layout: low strings left, high strings right (chromatic C3..B3)
+        auto balance = [&] (int note) {
+            Engine eng; eng.prepare (fs, 256);
+            Params p; p.bodyMix = 0; p.vibratoDepth = 0; p.decay = 0.4f; p.release = 0.05f;
+            p.symMix = 1.0f; p.symKey = 0; p.symTuning = 0; p.symDecay = 6.0f;
+            eng.setParams (p);
+            Render rr = renderNote (eng, note, 0.9f, fs, 0.3, 1.5);
+            double el = 0, er = 0;
+            for (int i = (int) (0.8 * fs); i < (int) (1.8 * fs); ++i) { el += (double) rr.L[(size_t) i] * rr.L[(size_t) i]; er += (double) rr.R[(size_t) i] * rr.R[(size_t) i]; }
+            return 10.0 * std::log10 ((er + 1e-20) / (el + 1e-20)); };
+        const double dBal = balance (50), aBal = balance (57);
+        std::printf ("  sympathetic ring, right-minus-left: D3 %+.1f dB, A3 %+.1f dB\n", dBal, aBal);
+        check (dBal < -1.0 && aBal > 1.0, "sympathetic: low strings left, high strings right");
+    }
+
+    // ---------------------------------------------------------------- polyphony
+    std::printf ("\n== Polyphony ==\n");
+    for (int limit : { 16, 32, 64 })
+    {
+        Engine eng; eng.prepare (48000.0, 512);
+        Params p; p.polyVoices = limit; p.decay = 20.0f; eng.setParams (p);
+        std::vector<float> L (512), R (512);
+        int most = 0; bool finite = true;
+        for (int n = 0; n < 72; ++n) { eng.noteOn (24 + n, 0.7f); eng.render (L.data(), R.data(), 512); most = std::max (most, eng.activeVoiceCount()); finite = finite && allFinite (L); }
+        const bool ok = most == limit && finite;
+        if (! ok) ++failures;
+        std::printf ("  Poly %d, 72 held notes: at most %d voices sounding %s\n", limit, most, ok ? "ok" : "FAIL");
+    }
+
+    // ---------------------------------------------------------------- Filament Sympathetic (effect)
+    std::printf ("\n== Filament Sympathetic effect ==\n");
+    {
+        const double fs = 48000.0;
+        auto check = [&] (bool ok, const char* what) { if (! ok) ++failures; std::printf ("  %-58s %s\n", what, ok ? "ok" : "FAIL"); };
+        // input: a 0.4 s decaying tone at `midi`, then silence; returns tail level 1-2 s
+        auto ring = [&] (SymFxParams fp, int midi, double* maxDiff = nullptr, std::vector<float>* outL = nullptr) {
+            SympatheticEffect fx; fx.prepare (fs, 256); fx.setParams (fp);
+            const int n = (int) (2.0 * fs);
+            std::vector<float> L ((size_t) n), R;
+            const double f = 440.0 * std::pow (2.0, (midi - 69) / 12.0);
+            for (int i = 0; i < n; ++i) { const double t = i / fs; L[(size_t) i] = t < 0.4 ? (float) (0.3 * std::sin (2.0 * (double) kPi * f * t) * std::exp (-t * 5)) : 0.0f; }
+            R = L; const std::vector<float> dry = L;
+            for (int pos = 0; pos + 256 <= n; pos += 256) fx.process (L.data() + pos, R.data() + pos, 256);
+            if (maxDiff) { *maxDiff = 0; for (int i = 0; i < n; ++i) *maxDiff = std::max (*maxDiff, (double) std::fabs (L[(size_t) i] - dry[(size_t) i])); }
+            if (outL) *outL = L;
+            double e = 0; for (int i = (int) fs; i < n; ++i) e += (double) L[(size_t) i] * L[(size_t) i];
+            return 10.0 * std::log10 (e / fs + 1e-20); };
+
+        SymFxParams p; p.key = 9; p.mix = 0.0f;
+        double diff = 1; ring (p, 57, &diff);
+        check (diff < 1e-7, "Mix 0: output identical to the input");
+
+        p.mix = 1.0f; p.bodyMix = 0.0f;
+        const double inKey = ring (p, 57), offKey = ring (p, 58);
+        std::printf ("  drone on A, tail 1-2 s: A played %.1f dB, Bb played %.1f dB\n", inKey, offKey);
+        check (inKey > -60.0 && inKey > offKey + 15.0, "in-key input rings on, out-of-key much less");
+
+        float midi[SympatheticBank::kMaxStrings];
+        const int c1 = buildSympatheticTuning (0, SymTuning::Chromatic, 36, 1, 0, midi), c4 = buildSympatheticTuning (0, SymTuning::Chromatic, 36, 4, 0, midi);
+        const int h4 = buildSympatheticTuning (0, SymTuning::HarmonicSeries, 36, 4, 0, midi);
+        std::printf ("  strings: chromatic 1 octave %d, 4 octaves %d; harmonic series 4 octaves %d\n", c1, c4, h4);
+        check (c1 == 12 && c4 == 48 && h4 == 32, "octave range sets the number of strings");
+
+        double lo = 1e9, hi = -1e9;
+        for (int oct = 1; oct <= 4; ++oct) { SymFxParams q = p; q.tuning = SymTuning::Chromatic; q.lowMidi = 36; q.octaves = oct;
+                                             const double l = ring (q, 57); lo = std::min (lo, l); hi = std::max (hi, l); }
+        check (hi - lo < 8.0, "level roughly independent of the octave range");
+
+        // stereo layout: low strings left, high strings right
+        {
+            SymFxParams q = p; q.tuning = SymTuning::Chromatic; q.lowMidi = 36; q.octaves = 4; q.panByPitch = true;
+            auto balance = [&] (int note) {
+                SympatheticEffect fx; fx.prepare (fs, 256); fx.setParams (q);
+                const int n = (int) (1.5 * fs); std::vector<float> L ((size_t) n), R;
+                const double f = 440.0 * std::pow (2.0, (note - 69) / 12.0);
+                for (int i = 0; i < n; ++i) { const double t = i / fs; L[(size_t) i] = t < 0.3 ? (float) (0.3 * std::sin (2.0 * (double) kPi * f * t)) : 0.0f; }
+                R = L;
+                for (int pos = 0; pos + 256 <= n; pos += 256) fx.process (L.data() + pos, R.data() + pos, 256);
+                double el = 0, er = 0; for (int i = (int) (0.6 * fs); i < n; ++i) { el += (double) L[(size_t) i] * L[(size_t) i]; er += (double) R[(size_t) i] * R[(size_t) i]; }
+                return 10.0 * std::log10 ((er + 1e-20) / (el + 1e-20)); };   // > 0: right-heavy
+            const double low = balance (38), high = balance (81);
+            std::printf ("  Low->High layout, ringing strings right-minus-left: low note %+.1f dB, high note %+.1f dB\n", low, high);
+            // a high note also rings the lower strings whose overtones match it (an octave or two
+            // down, further left), so it sits right of a low note rather than hard right
+            check (low < -3.0 && high > low + 4.0, "Low->High layout: low notes left, high notes further right");
+        }
+
+        bool stable = true; std::mt19937 rng (3); std::uniform_real_distribution<float> u (0, 1);
+        for (int k = 0; k < 40; ++k)
+        {
+            SymFxParams q; q.key = (int) (u (rng) * 12) % 12; q.tuning = (SymTuning) ((int) (u (rng) * 6) % 6); q.lowMidi = 24 + 12 * ((int) (u (rng) * 5) % 5);
+            q.octaves = 1 + (int) (u (rng) * 4) % 4; q.decay = 0.3f + 29.7f * u (rng); q.damping = u (rng); q.clang = u (rng); q.detune = 30 * u (rng);
+            q.exciteDb = -24 + 42 * u (rng); q.width = u (rng); q.bodyMix = u (rng); q.bodySize = u (rng); q.mix = u (rng); q.outputDb = -24 + 30 * u (rng);
+            std::vector<float> out; ring (q, 36 + (int) (u (rng) * 48), nullptr, &out);
+            for (float v : out) stable = stable && std::isfinite (v) && std::fabs (v) < 4.0f;
+        }
+        check (stable, "random settings: stable and bounded");
     }
 
     // ---------------------------------------------------------------- velocity -> bite

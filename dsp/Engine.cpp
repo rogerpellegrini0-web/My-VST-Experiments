@@ -85,47 +85,27 @@ namespace
 
 void SympatheticStrings::prepare (double sampleRate)
 {
-    fs = sampleRate;
-    for (int i = 0; i < kStrings; ++i)
-    {
-        auto& s = strings[(size_t) i];
-        s.delay.setMaxDelay ((int) (fs / 40.0) + 16);       // lowest string is C3 - a few cents
-        // spread across the stereo field, alternating sides
-        const float pan = (i % 2 == 0 ? -1.0f : 1.0f) * (0.25f + 0.6f * (float) (i / 2) / (kStrings / 2));
-        s.panL = std::sqrt (0.5f * (1.0f - pan));
-        s.panR = std::sqrt (0.5f * (1.0f + pan));
-    }
-    key = tuning = -1;
-    reset();
+    bank.prepare (sampleRate, 47.0f);   // lowest string: C3, slightly detuned
+    silent = true;
 }
 
 void SympatheticStrings::reset()
 {
-    for (auto& s : strings) { s.delay.clear(); s.loss.reset(); }
+    bank.reset();
     silent = true;
 }
 
-void SympatheticStrings::configure (int newKey, int newTuning, float decaySeconds)
+void SympatheticStrings::configure (int key, int tuning, float decaySeconds)
 {
-    newKey = std::min (11, std::max (0, newKey));
-    newTuning = std::min (kNumTunings - 1, std::max (0, newTuning));
-    if (newKey == key && newTuning == tuning && std::fabs (decaySeconds - decay) < 1e-3f) return;
-    key = newKey; tuning = newTuning; decay = decaySeconds;
-
+    key = std::min (11, std::max (0, key));
+    tuning = std::min (kNumTunings - 1, std::max (0, tuning));
+    float midi[kStrings];
     for (int i = 0; i < kStrings; ++i)
     {
-        auto& s = strings[(size_t) i];
-        const int  semis   = kSymTunings[tuning][i];
         const bool doubled = i >= 7 && tuning == 1;                   // drone doubles: slightly detuned
-        const float midi   = 48.0f + (float) (key + semis) + (doubled ? 0.04f * (i % 2 == 0 ? 1.0f : -1.0f) : 0.0f);
-        const float f      = 440.0f * std::exp2 ((midi - 69.0f) / 12.0f);
-        const float w      = kTwoPi * f / (float) fs;
-        s.loss.p = poleForRate (0.25f, fs);
-        const float t60 = std::max (0.2f, decaySeconds) * std::sqrt (130.0f / f);   // higher strings ring shorter
-        s.length = std::max (2.0f, (float) fs / f - OnePoleLP::phaseDelay (s.loss.p, w));
-        s.gain   = std::min (0.9999f, std::pow (10.0f, -3.0f / (t60 * f))
-                                      / (OnePoleLP::magnitude (s.loss.p, w) * DelayLine::interpolationMagnitude (s.length, w)));
+        midi[i] = 48.0f + (float) (key + kSymTunings[tuning][i]) + (doubled ? 0.04f * (i % 2 == 0 ? 1.0f : -1.0f) : 0.0f);
     }
+    bank.configure (midi, kStrings, decaySeconds, 0.5f, 0.0f, true);   // low strings left, high strings right
 }
 
 void SympatheticStrings::process (const float* in, float* outL, float* outR, int n, float mix)
@@ -136,22 +116,8 @@ void SympatheticStrings::process (const float* in, float* outL, float* outR, int
         return;
     }
     silent = false;
-    constexpr float coupling = 0.012f;             // how strongly the bridge drives the strings
-    const float outScale = 0.7f * mix;
-    for (int i = 0; i < n; ++i)
-    {
-        const float x = in[i] * coupling;
-        float l = 0.0f, r = 0.0f;
-        for (auto& s : strings)
-        {
-            const float y = s.gain * s.loss.process (s.delay.read (s.length));
-            s.delay.push (y + x);
-            l += y * s.panL;
-            r += y * s.panR;
-        }
-        outL[i] = l * outScale;
-        outR[i] = r * outScale;
-    }
+    // coupling: how strongly the bridge drives the strings
+    bank.process (in, outL, outR, n, 0.012f, 0.7f * mix);
 }
 
 //==============================================================================
@@ -185,8 +151,19 @@ void Engine::reset()
     gain = std::pow (10.0f, params.levelDb / 20.0f);
 }
 
+int Engine::polyLimit() const noexcept
+{
+    return std::min (kMaxVoices, std::max (1, params.polyVoices));
+}
+
 void Engine::setParams (const Params& p) noexcept
 {
+    // fewer poly voices than before: notes above the new limit ring out naturally
+    if (p.polyVoices < params.polyVoices)
+        for (int i = std::max (1, p.polyVoices); i < kMaxVoices; ++i)
+            if (voices[(size_t) i].isActive() && ! voices[(size_t) i].isReleased())
+                voices[(size_t) i].release();
+
     if (p.voiceMode != params.voiceMode)
     {
         // switching between poly and mono: let everything ring out and start clean
@@ -287,23 +264,30 @@ void Engine::noteOn (int note, float velocity)
             return;
         }
 
-    for (auto& v : voices)
-        if (! v.isActive())
+    const int limit = polyLimit();
+    for (int i = 0; i < limit; ++i)
+        if (! voices[(size_t) i].isActive())
         {
-            v.start (note, velocity, params);
-            v.setStamp (++stamp);
+            voices[(size_t) i].start (note, velocity, params);
+            voices[(size_t) i].setStamp (++stamp);
             return;
         }
 
     // Steal: prefer the quietest released voice, otherwise the oldest one.
     Voice* victim = nullptr;
-    for (auto& v : voices)
+    for (int i = 0; i < limit; ++i)
+    {
+        auto& v = voices[(size_t) i];
         if (! v.isStealing() && v.isReleased() && (victim == nullptr || v.getLevel() < victim->getLevel()))
             victim = &v;
+    }
     if (victim == nullptr)
-        for (auto& v : voices)
+        for (int i = 0; i < limit; ++i)
+        {
+            auto& v = voices[(size_t) i];
             if (! v.isStealing() && (victim == nullptr || v.getAge() < victim->getAge()))
                 victim = &v;
+        }
     if (victim == nullptr) victim = &voices[0];
 
     victim->steal (note, velocity);

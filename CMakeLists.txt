@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(Filament VERSION 0.7.3 LANGUAGES C CXX)
+project(Filament VERSION 0.8.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -17,7 +17,9 @@ set(FILAMENT_JUCE_PATH "" CACHE PATH "Optional path to a local JUCE checkout (ot
 # Framework-independent DSP engine
 add_library(filament_dsp STATIC
     dsp/Voice.cpp
-    dsp/Engine.cpp)
+    dsp/Engine.cpp
+    dsp/Sympathetic.cpp
+    dsp/SympatheticEffect.cpp)
 target_include_directories(filament_dsp PUBLIC dsp)
 set_target_properties(filament_dsp PROPERTIES POSITION_INDEPENDENT_CODE ON)
 if(MSVC)
@@ -108,6 +110,40 @@ if(FILAMENT_BUILD_PLUGIN)
             juce::juce_recommended_lto_flags
             juce::juce_recommended_warning_flags)
 
+    # ---- Filament Sympathetic: the sympathetic strings as an audio effect
+    juce_add_plugin(FilamentSympathetic
+        COMPANY_NAME             "My VST Experiments"
+        PLUGIN_MANUFACTURER_CODE Mvex
+        PLUGIN_CODE              Fsym
+        PRODUCT_NAME             "Filament Sympathetic"
+        FORMATS                  VST3
+        IS_SYNTH                 FALSE
+        NEEDS_MIDI_INPUT         FALSE
+        NEEDS_MIDI_OUTPUT        FALSE
+        IS_MIDI_EFFECT           FALSE
+        EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+        COPY_PLUGIN_AFTER_BUILD  FALSE
+        VST3_CATEGORIES          Fx Reverb)
+
+    target_sources(FilamentSympathetic PRIVATE
+        plugin/sympathetic/SymProcessor.cpp
+        plugin/sympathetic/SymEditor.cpp)
+
+    target_compile_definitions(FilamentSympathetic PUBLIC
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0
+        JUCE_VST3_CAN_REPLACE_VST2=0)
+
+    target_link_libraries(FilamentSympathetic
+        PRIVATE
+            filament_dsp
+            juce::juce_audio_utils
+        PUBLIC
+            juce::juce_recommended_config_flags
+            juce::juce_recommended_lto_flags
+            juce::juce_recommended_warning_flags)
+
+    # ---- ModSync: DAW -> modular clock/reset/gate sync with latency calibration
     juce_add_plugin(ModSync
         COMPANY_NAME             "My VST Experiments"
         PLUGIN_MANUFACTURER_CODE Mvex

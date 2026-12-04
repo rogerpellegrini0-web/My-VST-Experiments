@@ -40,6 +40,18 @@ juce::StringArray FilamentProcessor::exciterNames()
     return { "Pluck", "Bow", "Reed", "Lips", "Air Jet" };
 }
 
+juce::StringArray FilamentProcessor::voiceModeNames()
+{
+    return { "Poly 16", "Poly 32", "Poly 64", "Mono", "Legato" };
+}
+
+int FilamentProcessor::voiceModeIndex (filament::VoiceMode mode, int polyVoices)
+{
+    if (mode == filament::VoiceMode::Mono)   return 3;
+    if (mode == filament::VoiceMode::Legato) return 4;
+    return polyVoices >= 64 ? 2 : polyVoices >= 32 ? 1 : 0;
+}
+
 juce::StringArray FilamentProcessor::resonatorNames()
 {
     return { "String", "Cylindrical Tube", "Conical Tube", "Open Tube", "Horn" };
@@ -72,7 +84,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout FilamentProcessor::createLay
     l.add (std::make_unique<APF> (id ("velSens"),   "Velocity Sens", juce::NormalisableRange<float> (0, 1), 0.7f, percent()));
 
     l.add (std::make_unique<APF> (id ("velBite"),   "Velocity to Bite", juce::NormalisableRange<float> (0, 1), 0.0f, percent()));
-    l.add (std::make_unique<juce::AudioParameterChoice> (id ("voiceMode"), "Voice Mode", juce::StringArray { "Poly", "Mono", "Legato" }, 0));
+    l.add (std::make_unique<juce::AudioParameterChoice> (id ("voiceMode"), "Voice Mode", voiceModeNames(), 0));
     l.add (std::make_unique<APF> (id ("glide"),     "Glide",     skewed (0.0f, 2.0f, 0.25f), 0.0f, seconds()));
 
     l.add (std::make_unique<APF> (id ("atBreath"),    "AT to Breath",    juce::NormalisableRange<float> (0, 1), 0.0f, percent()));
@@ -201,7 +213,7 @@ void FilamentProcessor::applyPreset (int index)
     setParam ("vibDepth",    p.vibratoDepth);
     setParam ("bendRange",   p.bendRange);
     setParam ("velSens",     p.velocitySens);
-    setParam ("voiceMode",   (float) (int) p.voiceMode);
+    setParam ("voiceMode",   (float) voiceModeIndex (p.voiceMode, p.polyVoices));
     setParam ("glide",       p.glide);
     setParam ("velBite",     p.velToBite);
     setParam ("atBreath",    p.atToBreath);
@@ -287,7 +299,12 @@ filament::Params FilamentProcessor::readParams() const
     p.vibratoDepth = raw.vibDepth->load();
     p.bendRange    = raw.bendRange->load();
     p.velocitySens = raw.velSens->load();
-    p.voiceMode    = (filament::VoiceMode) juce::jlimit (0, 2, (int) raw.voiceMode->load());
+    {
+        // menu: Poly 16, Poly 32, Poly 64, Mono, Legato
+        const int m = juce::jlimit (0, 4, (int) raw.voiceMode->load());
+        p.voiceMode  = m == 3 ? filament::VoiceMode::Mono : m == 4 ? filament::VoiceMode::Legato : filament::VoiceMode::Poly;
+        p.polyVoices = m == 1 ? 32 : m == 2 ? 64 : 16;
+    }
     p.glide        = raw.glide->load();
     p.velToBite    = raw.velBite->load();
     p.atToBreath   = raw.atBreath->load();
@@ -364,6 +381,7 @@ juce::AudioProcessorEditor* FilamentProcessor::createEditor()
 
 void FilamentProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
+    apvts.state.setProperty ("stateVersion", 2, nullptr);
     apvts.state.setProperty ("presetModified", presetModified.load(), nullptr);
     if (auto xml = apvts.copyState().createXml())
         copyXmlToBinary (*xml, destData);
@@ -378,6 +396,13 @@ void FilamentProcessor::setStateInformation (const void* data, int sizeInBytes)
             pendingProgram = -1;
             cancelPendingUpdate();
             migrateFromV1 (*xml);
+            // before version 2 the voice mode menu was Poly / Mono / Legato
+            if ((int) xml->getIntAttribute ("stateVersion", 1) < 2)
+                if (auto* vm = xml->getChildByAttribute ("id", "voiceMode"))
+                {
+                    const int old = juce::roundToInt (vm->getDoubleAttribute ("value"));
+                    vm->setAttribute ("value", old == 1 ? 3 : old == 2 ? 4 : 0);
+                }
             apvts.replaceState (juce::ValueTree::fromXml (*xml));
             // projects from before presets existed: show as a modified Init
             presetModified = (bool) apvts.state.getProperty ("presetModified", true);

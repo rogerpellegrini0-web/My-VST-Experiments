@@ -1,6 +1,7 @@
 // Filament - waveguide physical modeling synth
 #pragma once
 
+#include "Sympathetic.h"
 #include "Voice.h"
 
 #include <array>
@@ -39,21 +40,12 @@ public:
     void prepare (double sampleRate);
     void reset();
     void configure (int key, int tuning, float decaySeconds);
-    // in: mono signal of all voices; adds the strings' stereo output (scaled by mix)
+    // in: mono signal of all voices; writes the strings' stereo output (scaled by mix)
     void process (const float* in, float* outL, float* outR, int n, float mix);
 
 private:
-    struct String
-    {
-        DelayLine delay;
-        OnePoleLP loss;
-        float length = 100.0f, gain = 0.99f, panL = 0.7f, panR = 0.7f;
-    };
-    double fs = 48000.0;
-    std::array<String, kStrings> strings;
-    int   key = -1, tuning = -1;
-    float decay = -1.0f;
-    bool  silent = true;
+    SympatheticBank bank;
+    bool silent = true;
 };
 
 // Polyphonic voice manager + output stage. Has no framework dependencies, so it can
@@ -61,7 +53,7 @@ private:
 class Engine
 {
 public:
-    static constexpr int kMaxVoices = 16;
+    static constexpr int kMaxVoices = 64;   // Poly uses params.polyVoices of these
 
     void prepare (double sampleRate, int maxBlockSize);
     void reset();
@@ -99,6 +91,7 @@ private:
     int  numHeld = 0;
     bool monoReleasePending = false;   // keys up, sustain pedal still down
     float expressionFor (int note) const noexcept;
+    int   polyLimit() const noexcept;
     float pressureFor (int note) const noexcept;   // aftertouch-like sources, curved
     float strangeFor (int note) const noexcept;
     uint64_t stamp = 0;
