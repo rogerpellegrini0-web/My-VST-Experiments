@@ -1,4 +1,5 @@
 #include "SyncEngine.h"
+#include "RhythmLibrary.h"
 
 #include <algorithm>
 #include <cmath>
@@ -34,6 +35,8 @@ void SyncEngine::reset()
     startStep = 0;
     chaseCount = 0;
     lastStep = -1;
+    lastRhythmCell = -1;
+    runStartPpq = 0.0;
     held.fill (0);
 }
 
@@ -52,9 +55,10 @@ int SyncEngine::ms (double milliseconds) const
 
 int SyncEngine::delayFor (int out) const
 {
-    const bool lane = out >= kLane1;
+    const bool lane = out >= kLane1 && out <= kLane4;
     // The reset belongs to the clock: they must keep their order, so they share a timing.
-    const int trimOut = out == kReset ? kClock : out;
+    // The rhythm drives another row of the same sequencer, so it shares it too.
+    const int trimOut = (out == kReset || out == kRhythm) ? kClock : out;
     const double advance = (lane ? cfg.laneAdvanceMs : cfg.advanceMs) + cfg.trimMs[(size_t) trimOut];
     const int d = latency - ms (advance);
     return std::clamp (d, 0, (int) (sr * 10.0));
@@ -229,6 +233,10 @@ void SyncEngine::startAt (int sampleOffset, double ppq)
         startInfo.waiting = waitingForPattern;
     }
 
+    runStartPpq = (double) startStep / spb;
+    if (cfg.rhythm > 0)
+        lastRhythmCell = firstRhythmCellAt (ppq) - 1;
+
     if (! wasPlaying)
         push (kRun, cfg.acCoupledOutputs ? EvType::Pulse : EvType::GateOn,
               outBase + sampleOffset + delayFor (kRun), pulseWidth());
@@ -283,6 +291,152 @@ void SyncEngine::runSegment (int start, int end, double ppqAtStart, double ppqPe
         off = std::max (off, start);
         onStep (k, off);
     }
+    runRhythm (start, end, ppqAtStart, ppqPerSample);
+}
+
+// ---------------------------------------------------------------------------------------
+// Rhythm output
+
+double SyncEngine::swingPpq (double ppq) const noexcept
+{
+    if (! swingActive())
+        return ppq;
+    const double u = cfg.swingOn == SwingUnit::Sixteenth ? 0.25 : 0.5;
+    const double group = 2.0 * u;
+    const double g = std::floor (ppq / group + 1e-9);
+    const double x = std::max (0.0, ppq - g * group);
+    const double s = std::clamp (cfg.swingPercent / 100.0, 0.5, 0.75);
+    const double y = x < u ? x * 2.0 * s : 2.0 * s * u + (x - u) * (2.0 - 2.0 * s);
+    return g * group + y;
+}
+
+namespace
+{
+    int64_t floorDiv (int64_t a, int64_t b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
+    int64_t posMod (int64_t a, int64_t b)   { return ((a % b) + b) % b; }
+
+    uint32_t hash32 (uint32_t x)
+    {
+        x ^= x >> 16; x *= 0x7feb352dU;
+        x ^= x >> 15; x *= 0x846ca68bU;
+        x ^= x >> 16;
+        return x;
+    }
+
+    const RhythmPattern* patternFor (int rhythm)
+    {
+        const auto& lib = rhythmLibrary();
+        return rhythm > 0 && rhythm <= (int) lib.size() ? &lib[(size_t) rhythm - 1] : nullptr;
+    }
+}
+
+SyncEngine::Cell SyncEngine::rhythmCell (int64_t r) const
+{
+    const auto* pat = patternFor (cfg.rhythm);
+    const int grid = std::max (1, pat->grid);
+    const double cell = 1.0 / grid;
+    const int64_t len = std::max<int64_t> (1, (int64_t) pat->hits.size());
+
+    Cell c { 0.0, cell, '.', 0 };
+    int64_t j = r;
+    if (cfg.rhythmPhase == RhythmPhase::RestartEachPattern)
+    {
+        const double L = (double) cfg.patternSteps / cfg.stepsPerBeat;            // beats
+        const int64_t perPattern = std::max<int64_t> (1, (int64_t) std::ceil (L * grid - 1e-9));
+        const int64_t m = floorDiv (r, perPattern);
+        j = r - m * perPattern;
+        c.ppq = (double) m * L + (double) j * cell;
+        c.lengthPpq = std::min (cell, (double) (m + 1) * L - c.ppq);
+    }
+    else
+    {
+        c.ppq = (double) r * cell;
+    }
+
+    const int64_t idx = posMod (j, len);
+    c.symbol = pat->hits[(size_t) idx];
+    c.index = (int) idx;
+
+    if (pat->mutate)
+    {
+        // Every two bars of 4/4, two cells of the figure change (hit <-> rest). The choice
+        // depends only on the song position, so the same bars always sound the same.
+        const int64_t block = (int64_t) std::floor (c.ppq / 8.0 + 1e-9);
+        if (block > 0)
+        {
+            const uint32_t h = hash32 ((uint32_t) block * 2654435761U + 12345U);
+            const int64_t a = (int64_t) (h % (uint32_t) len), b = (int64_t) ((h >> 16) % (uint32_t) len);
+            if (idx == a || idx == b)
+                c.symbol = c.symbol == '.' ? 'x' : '.';
+        }
+    }
+    return c;
+}
+
+int64_t SyncEngine::firstRhythmCellAt (double ppq) const
+{
+    const auto* pat = patternFor (cfg.rhythm);
+    if (pat == nullptr)
+        return 0;
+    const int grid = std::max (1, pat->grid);
+    if (cfg.rhythmPhase == RhythmPhase::Free)
+        return (int64_t) std::ceil (ppq * grid - 1e-6);
+
+    const double L = (double) cfg.patternSteps / cfg.stepsPerBeat;
+    const int64_t perPattern = std::max<int64_t> (1, (int64_t) std::ceil (L * grid - 1e-9));
+    int64_t m = (int64_t) std::floor (ppq / L + 1e-9);
+    int64_t j = (int64_t) std::ceil ((ppq - (double) m * L) * grid - 1e-6);
+    if (j < 0)
+        j = 0;
+    if (j >= perPattern)
+    {
+        ++m;
+        j = 0;
+    }
+    return m * perPattern + j;
+}
+
+void SyncEngine::runRhythm (int start, int end, double ppqAtStart, double ppqPerSample)
+{
+    const auto* pat = patternFor (cfg.rhythm);
+    if (pat == nullptr)
+        return;
+
+    // Swing moves a hit only where the rhythm's grid lines up with the swung note value.
+    const double unit = cfg.swingOn == SwingUnit::Sixteenth ? 0.25 : 0.5;
+    const double unitCells = unit * pat->grid;
+    const bool swing = swingActive() && unitCells >= 1.0 - 1e-9 && std::abs (unitCells - std::round (unitCells)) < 1e-9;
+    auto warp = [&] (double ppq) { return swing ? swingPpq (ppq) : ppq; };
+
+    const int minSpacing = std::max (2, ms (cfg.chaseIntervalMs));
+    for (int64_t r = lastRhythmCell + 1;; ++r)
+    {
+        const Cell c = rhythmCell (r);
+        const double sp = warp (c.ppq);
+        int off = start + (int) std::floor ((sp - ppqAtStart) / ppqPerSample + 1e-9);
+        if (off >= end)
+            break;
+        off = std::max (off, start);
+        lastRhythmCell = r;
+        if (running && c.ppq >= runStartPpq - 1e-9)
+            rhythmIndexShown = c.index;
+
+        if (! running || c.ppq < runStartPpq - 1e-9)
+            continue;
+
+        int n = c.symbol == 'x' ? 1 : (c.symbol >= '2' && c.symbol <= '9' ? c.symbol - '0' : 0);
+        if (n == 0)
+            continue;
+
+        const double durSamples = (warp (c.ppq + c.lengthPpq) - sp) / ppqPerSample;
+        while (n > 1 && durSamples / n < minSpacing)
+            --n;
+        const double spacing = durSamples / n;
+        const int width = n > 1 ? std::max (1, std::min (pulseWidth(), (int) (spacing / 2))) : pulseWidth();
+        const int64_t t0 = outBase + off + delayFor (kRhythm);
+        for (int q = 0; q < n; ++q)
+            push (kRhythm, EvType::Pulse, t0 + (int64_t) std::llround (q * spacing), width);
+    }
 }
 
 void SyncEngine::onStep (int64_t step, int sampleOffset)
@@ -296,7 +450,14 @@ void SyncEngine::onStep (int64_t step, int sampleOffset)
     const int ci = std::max (2, ms (cfg.chaseIntervalMs));
     const int chaseWidth = std::max (1, std::min (pulseWidth(), cfg.acCoupledOutputs ? ci / 4 : ci / 2));
 
-    auto clock = [&] (int64_t when, int width) { push (kClock, EvType::Pulse, when, width); };
+    // Rhythm off: the rhythm output is a copy of the clock, chase clocks included.
+    const bool mirror = cfg.rhythm == 0;
+    auto clock = [&] (int64_t when, int width)
+    {
+        push (kClock, EvType::Pulse, when, width);
+        if (mirror)
+            push (kRhythm, EvType::Pulse, when, width);
+    };
     auto bar   = [&] { if (phase == 0) push (kBar, EvType::Pulse, outBase + sampleOffset + delayFor (kBar), pulseWidth()); };
 
     if (pendingStart)

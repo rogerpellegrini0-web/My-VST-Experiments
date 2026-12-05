@@ -43,6 +43,18 @@ private:
     int current = -1, len = 16;
 };
 
+// The selected rhythm pattern as a row of cells (hits lit, ratchets marked), with the cell
+// being played highlighted, and its tradition / meter / grid.
+class RhythmStrip final : public juce::Component
+{
+public:
+    void set (int rhythm, int cell);
+    void paint (juce::Graphics&) override;
+
+private:
+    int rhythm = -1, current = -2;
+};
+
 // Plot of the Q960 steps from the last calibration: the pitch of the VCO on Return B left,
 // in cents from each step's new pitch, against time after the clock reaches the modular,
 // with the tolerance bands and where the pitch settles and the gate opens.
@@ -100,15 +112,17 @@ private:
     ModSyncProcessor& proc;
     ModSyncLookAndFeel lnf;
     std::map<juce::String, std::unique_ptr<ParamControl>> controls;
-    Panel timingPanel { "TIMING", {} }, swingPanel { "SWING", {} }, seqPanel { "SEQUENCER", {} },
+    Panel timingPanel { "TIMING", {} }, groovePanel { "GROOVE & RHYTHM   (Rhythm output -> 568 SHIFT IN 3)", {} }, seqPanel { "SEQUENCER", {} },
           outPanel { "OUTPUTS", {} }, graphPanel { "Q960 STEP: PITCH vs. TIME", {} }, calPanel { "CALIBRATION", {} };
 
     Led clockLed { "CLOCK", juce::Colour (0xfff0a04b) }, resetLed { "RESET", juce::Colour (0xffef6b75) },
         runLed { "RUN", juce::Colour (0xff5fcf8a) }, barLed { "BAR", juce::Colour (0xff6ea4f5) },
-        chaseLed { "CHASE", juce::Colour (0xffb98af0) }, waitLed { "WAIT", juce::Colour (0xffe6c25a) };
+        chaseLed { "CHASE", juce::Colour (0xffb98af0) }, waitLed { "WAIT", juce::Colour (0xffe6c25a) },
+        rhythmLed { "RHYTHM", juce::Colour (0xfff07bd0) };
     std::array<uint32_t, modsync::kNumOutputs> lastActivity {};
     int lastStartCount = -1;
     StepStrip stepStrip;
+    RhythmStrip rhythmStrip;
 
     juce::TextButton presetButton { "Moon 568 preset" }, lanesButton { "MIDI lanes..." };
     juce::TextButton calibrateButton { "Calibrate" }, applyButton { "Apply" }, midiButton { "Measure MIDI" };

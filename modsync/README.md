@@ -23,10 +23,12 @@ It covers the three problems:
 ## The window
 
 The window shows **ROBOTMAKERS MODSYNC** with indicator lights along the top (CLOCK,
-RESET, RUN, BAR, CHASE, WAIT), the current **pattern step**, a **Moon 568 preset** button
+RESET, RUN, BAR, RHYTHM, CHASE, WAIT), the current **pattern step**, a **Moon 568 preset** button
 and a **MIDI lanes…** button that opens the lane settings in their own small window.
-Below are panels of knobs (double-click for the default) for Timing, Swing, Sequencer and
-Outputs, the Q960 graph and the calibration panel.
+Below are panels of knobs (double-click for the default) for Timing, Sequencer and
+Outputs, a Groove & Rhythm panel (swing, the rhythm menu and the pattern's cells), the
+Q960 graph and the calibration panel. The status line shows Cubase's time signature and
+the pattern length.
 
 ## Swing / shuffle
 
@@ -36,16 +38,41 @@ clock, so the voices and the Q960 swing together, and the Advance keeps them on 
 grid. Beats and pattern starts never move, so resets, the home step and the Q960's stage
 9 work as before. It can be automated in Cubase. MIDI lanes follow Cubase's own timing.
 
+## Rhythm output (568 row C / voice 2)
+
+A ninth output, **Rhythm**, goes to the 568's **SHIFT IN 3**, so Row C steps on its own
+clock. With all 32 steps of Row C switched on, voice 2 plays exactly the chosen rhythm
+while rows A, B and D stay on the main clock. **Off** sends a copy of the clock (chase
+clocks included), so the 568 works as before.
+
+* **Library (56 patterns):** basics; Latin (son and rumba claves, bossa, samba, baião,
+  tresillo, cinquillo, habanera, tango, 6/8 bell); dances (waltz, minuet, sarabande,
+  polonaise, mazurka, siciliana, gigue, tarantella, march); Indian talas (claps of
+  Teentaal, Jhaptaal, Ektaal, Rupak, Dadra, Keherwa); Berlin School (gallop, reverse
+  gallop, 7/13/15-step phase figures, ratchets, 32nds, mutating lines); Euclidean.
+* Hits use the clock's timing and swing; ratchets are never closer than the Chase
+  Interval (10 ms, what the 568 needs). **Rhythm Phase** restarts the figure every
+  pattern, or lets it run free from bar 1 so odd lengths drift against the pattern.
+  Mutating patterns depend only on the song position, so takes repeat exactly.
+* If the 568's shift inputs are normalled in a chain, patching SHIFT IN 3 can take row D
+  off the clock too: then patch the clock into SHIFT IN 4 as well.
+
+**Time signature:** ModSync reads Cubase's time signature. Set **Bars** (1–16) and the
+pattern length follows it (2 bars of 3/4 at 1/16 = 24 steps); "use steps" keeps the
+Pattern Length knob. Program the 568 to the same length (music from step 2, Reset Every
+Pattern on).
+
 ## 1. The patch
 
 ```
  PC / Cubase ── DC-coupled audio interface (ES-8/ES-9/ES-6 class is ideal)
-   OUT 1  Clock ── STG Active Multiples mult 1 ─┬─► 568  CLOCK IN
+   OUT 1  Clock ── STG Active Multiples mult 1 ─┬─► 568  SHIFT IN 1
                                                 └─► IN 1   (loopback reference)
    OUT 2  Reset ── STG Active Multiples mult 2 ─┬─► 568  RESET ALL
                                                 └─► Q960 STAGE 9 (Stop) trigger input
    OUT 3  Run   ── optional (scope, a VCA "mute when stopped", other modules' run input)
    OUT 4  Bar   ── optional (pulse at each pattern start)
+   OUT 9  Rhythm ─────────────────────────────────► 568  SHIFT IN 3 (row C, all steps on)
 
  568 row A (the "shift row") ──────────────────► Q960 SHIFT IN
  568 row B ──► 511AC in 1 ──► 511AC out 1 ──┬──► Voice 1 ADSR gate
@@ -107,7 +134,7 @@ How it plays:
 
 1. Add **ModSync** on an instrument track. The track's own Output carries only the first
    output, *Clock*. Click ModSync's **Activate Outputs** button in the VST Instruments
-   window (F11) and tick *Reset* (and *Run*, *Bar*, *Lane 1–4* if used). Each one then gets
+   window (F11) and tick *Reset* and *Rhythm* (and *Run*, *Bar*, *Lane 1–4* if used). Each one then gets
    its own MixConsole channel (e.g. "ModSync – Reset") to route separately.
 2. In *Studio → Audio Connections → Outputs*, make a mono output bus for each interface
    output you patched. Route each ModSync output channel straight to its bus, with the
@@ -230,6 +257,8 @@ details from the manuals, so check them once:
   resets alike), hence the home step above. The 568A's per-row resets stay free.
 * Whether the **511AC delays the end of the gate as well as the start**. If it only
   delays the start, gates get shorter by the delay, which doesn't matter at a few ms.
+* How the **568's SHIFT IN 2–4 are normalled** (each to IN 1, or in a chain): it decides
+  whether row D needs its own clock cable once SHIFT IN 3 carries the Rhythm output.
 * Confirmed: the 568 needs clocks about 10 ms apart (5 ms is unreliable). If chasing is
   unreliable, raise *Chase Interval* or use *Wait*.
 
@@ -241,6 +270,7 @@ details from the manuals, so check them once:
 modsync/core/SyncEngine.*   transport → pulses/gates; delay-compensation scheduling
 modsync/core/Calibrator.*   test pulses, onset detection, pitch tracking, suggestions
 modsync/core/MidiLatencyMeter.*  MIDI-converter gate timing vs. the grid
+modsync/core/RhythmLibrary.*     the Rhythm output's pattern library
 modsync/plugin/             JUCE VST3 wrapper and editor
 modsync/tests/              behavioural model of the rig + tests
 ```
@@ -268,6 +298,10 @@ with a slow CV, the 511AC and the voices. They check:
 * MIDI lanes handle advance, retrigger and note-off
 * swung clocks land exactly on their swung positions (1/16 and 1/8, 60–75 %), beats and
   pattern starts don't move, and chased starts, loops and per-pattern resets stay right
+* the Rhythm output with Rhythm Off copies the clock exactly (chase clocks and resyncs
+  included); claves land on the clock's 16ths; a 3/4 waltz, 13-step figures (restarted
+  and free-running), chased and waiting starts, ratchets (spaced at least the Chase
+  Interval) and swing put every hit in place; mutation is the same from any start
 * the MIDI meter finds a simulated converter's delay and jitter (also with AC inputs,
   mid-bar starts, other tempos, and no host MIDI delay compensation)
 

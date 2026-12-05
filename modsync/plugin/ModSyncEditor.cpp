@@ -1,4 +1,5 @@
 #include "ModSyncEditor.h"
+#include "RhythmLibrary.h"
 
 namespace
 {
@@ -30,7 +31,27 @@ namespace
         if (auto* choice = dynamic_cast<juce::AudioParameterChoice*> (param))
         {
             auto box = std::make_unique<juce::ComboBox>();
-            box->addItemList (choice->choices, 1);
+            if (id == "rhythm")
+            {
+                // Grouped by tradition. Headings carry no item ID, so the attachment's
+                // index -> item mapping still follows the parameter's choice order.
+                box->addItem (choice->choices[0], 1);
+                juce::String group;
+                const auto& lib = modsync::rhythmLibrary();
+                for (size_t i = 0; i < lib.size(); ++i)
+                {
+                    if (juce::String (lib[i].group) != group)
+                    {
+                        group = lib[i].group;
+                        box->addSectionHeading (group);
+                    }
+                    box->addItem (choice->choices[(int) i + 1], (int) i + 2);
+                }
+            }
+            else
+            {
+                box->addItemList (choice->choices, 1);
+            }
             c->comboAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (apvts, id, *box);
             c->control = std::move (box);
             c->caption.setJustificationType (juce::Justification::centredLeft);
@@ -273,6 +294,72 @@ void StepStrip::paint (juce::Graphics& g)
     }
 }
 
+void RhythmStrip::set (int r, int cell)
+{
+    if (r != rhythm || cell != current)
+    {
+        rhythm = r;
+        current = cell;
+        repaint();
+    }
+}
+
+void RhythmStrip::paint (juce::Graphics& g)
+{
+    auto r = getLocalBounds().toFloat();
+    const auto& lib = modsync::rhythmLibrary();
+    auto top = r.removeFromTop (16.0f);
+    g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
+    if (rhythm <= 0 || rhythm > (int) lib.size())
+    {
+        g.setColour (dim);
+        g.drawText ("RHYTHM OFF", top, juce::Justification::centredLeft);
+        g.setFont (juce::FontOptions (12.5f));
+        g.setColour (text);
+        g.drawFittedText ("The Rhythm output sends the same pulses as the Clock (chase clocks "
+                          "included), so row 3 of the 568 runs with rows 1 and 2.",
+                          r.reduced (0.0f, 6.0f).toNearestInt(), juce::Justification::topLeft, 3);
+        return;
+    }
+
+    const auto& p = lib[(size_t) rhythm - 1];
+    static const char* gridNames[] = { "", "quarters", "8ths", "8th triplets", "16ths", "", "16th triplets" };
+    const juce::String gridName = p.grid >= 1 && p.grid <= 6 ? juce::String (gridNames[p.grid]) : juce::String (p.grid) + " per beat";
+    g.setColour (dim);
+    g.drawText (juce::String (p.group).toUpperCase() + "   " + juce::String (p.meter) + "   " + gridName + "   "
+                    + juce::String ((int) p.hits.size()) + (p.hits.size() == 1 ? " cell" : " cells")
+                    + (p.mutate ? "   mutates every 2 bars" : ""),
+                top, juce::Justification::centredLeft);
+
+    r.removeFromTop (6.0f);
+    const int n = (int) p.hits.size();
+    const int perRow = juce::jmax (n, 16) > 32 ? 32 : juce::jmax (n, 1);
+    const float cw = juce::jmin (r.getWidth() / (float) juce::jmax (perRow, 8), 30.0f);
+    const float ch = juce::jmin (22.0f, r.getHeight() - 2.0f);
+    for (int i = 0; i < n; ++i)
+    {
+        const float x = r.getX() + (float) (i % perRow) * cw, y = r.getY() + (float) (i / perRow) * (ch + 3.0f);
+        const char sym = p.hits[(size_t) i];
+        const bool hit = sym != '.';
+        const bool on = i == current;
+        juce::Rectangle<float> cell (x + 1.5f, y, cw - 3.0f, ch);
+        const juce::Colour pink (0xfff07bd0);
+        g.setColour (hit ? (on ? pink.brighter (0.4f) : pink.withAlpha (0.75f)) : (on ? dim.withAlpha (0.7f) : dim.withAlpha (0.2f)));
+        g.fillRoundedRectangle (cell, 3.0f);
+        if (on)
+        {
+            g.setColour (text);
+            g.drawRoundedRectangle (cell, 3.0f, 1.5f);
+        }
+        if (sym >= '2' && sym <= '9')
+        {
+            g.setColour (bg);
+            g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+            g.drawText (juce::String::charToString ((juce::juce_wchar) sym), cell, juce::Justification::centred);
+        }
+    }
+}
+
 //==============================================================================
 ModSyncEditor::ModSyncEditor (ModSyncProcessor& p)
     : AudioProcessorEditor (p), proc (p)
@@ -281,18 +368,21 @@ ModSyncEditor::ModSyncEditor (ModSyncProcessor& p)
 
     add ("advance");      add ("latency", "Latency");
     add ("swing");        add ("swingOn", "Swing On");
+    add ("rhythm", "Rhythm (568 row 3)");   add ("rhythmPhase", "Rhythm Phase");
     add ("resolution", "Clock Resolution"); add ("startMode", "Start Behaviour"); add ("chase", "Mid-pattern Start");
-    add ("patternSteps", "Pattern");        add ("resetLead", "Reset Lead");      add ("chaseInterval", "Chase");
+    add ("patternSteps", "Pattern");        add ("patternBars", "Bars");
+    add ("resetLead", "Reset Lead");        add ("chaseInterval", "Chase");
     add ("resync", "Reset Every Pattern");  add ("resetOnStop", "Reset On Stop");
     add ("outCoupling", "Interface Outputs"); add ("pulseWidth", "Pulse Width"); add ("level", "Level");
     add ("calPulse", "Calibrate Through");  add ("midiInput", "MIDI Gate Input");
     add ("calReported", "Host Round Trip"); add ("calMargin", "Pitch Margin");  add ("midiNotes", "MIDI Notes");
 
-    for (auto* led : { &clockLed, &resetLed, &runLed, &barLed, &chaseLed, &waitLed })
+    for (auto* led : { &clockLed, &resetLed, &runLed, &barLed, &rhythmLed, &chaseLed, &waitLed })
         addAndMakeVisible (*led);
     addAndMakeVisible (stepStrip);
+    addAndMakeVisible (rhythmStrip);
 
-    presetButton.setTooltip ("Settings for the Moon 568: 1/16, pattern 32, Reset then clock plays step 1, "
+    presetButton.setTooltip ("Settings for the Moon 568: 1/16, pattern 32 steps (Bars: use steps), Reset then clock plays step 1, "
                              "Reset Lead 10 ms, Chase 10 ms, Reset Every Pattern on");
     presetButton.onClick = [this] { proc.applyMoon568Preset(); };
     lanesButton.setTooltip ("MIDI channel 1-4 -> gate / trigger lanes on outputs 5-8");
@@ -339,7 +429,7 @@ ModSyncEditor::ModSyncEditor (ModSyncProcessor& p)
     statusLabel.setFont (juce::FontOptions (12.5f));
     addAndMakeVisible (statusLabel);
 
-    setSize (1040, 900);
+    setSize (1040, 920);
     refreshCalibration();                       // also labels the buttons
     showingMidi = proc.midiWasLastActivity();
     if (showingMidi)
@@ -394,7 +484,7 @@ void ModSyncEditor::paint (juce::Graphics& g)
     g.drawText (juce::String::fromUTF8 ("Cubase \xe2\x86\x92 modular sync \xc2\xb7 latency & pitch calibration"),
                 20, 56, 310, 16, juce::Justification::centredLeft);
 
-    for (const auto* pnl : { &timingPanel, &swingPanel, &seqPanel, &outPanel, &calPanel })
+    for (const auto* pnl : { &timingPanel, &groovePanel, &seqPanel, &outPanel, &calPanel })
         drawPanel (g, pnl->bounds, pnl->title);
 }
 
@@ -405,26 +495,25 @@ void ModSyncEditor::resized()
 
     // header: title | lights | pattern step | buttons
     auto header = area.removeFromTop (80);
-    header.removeFromLeft (330);
+    header.removeFromLeft (290);
     auto buttons = header.removeFromRight (160);
     presetButton.setBounds (buttons.getX(), 12, 160, 26);
     lanesButton.setBounds (buttons.getX(), 44, 160, 26);
     header.removeFromRight (14);
-    stepStrip.setBounds (header.removeFromRight (210).withTrimmedTop (16).withHeight (40));
+    stepStrip.setBounds (header.removeFromRight (190).withTrimmedTop (16).withHeight (40));
     header.removeFromRight (14);
     auto leds = header.withTrimmedTop (12).withHeight (52);
-    const int lw = juce::jmin (50, leds.getWidth() / 6);
-    for (auto* led : { &clockLed, &resetLed, &runLed, &barLed, &chaseLed, &waitLed })
+    const int lw = juce::jmin (50, leds.getWidth() / 7);
+    for (auto* led : { &clockLed, &resetLed, &runLed, &barLed, &rhythmLed, &chaseLed, &waitLed })
         led->setBounds (leds.removeFromLeft (lw));
 
     statusLabel.setBounds (area.removeFromBottom (26).withTrimmedBottom (4));
     area.removeFromBottom (4);
 
-    // row 1: timing | swing | sequencer | outputs
+    // row 1: timing | sequencer | outputs
     auto row1 = area.removeFromTop (236);
     area.removeFromTop (gap);
     timingPanel.bounds = row1.removeFromLeft (200);  row1.removeFromLeft (gap);
-    swingPanel.bounds  = row1.removeFromLeft (160);  row1.removeFromLeft (gap);
     outPanel.bounds    = row1.removeFromRight (196); row1.removeFromRight (gap);
     seqPanel.bounds    = row1;
 
@@ -436,21 +525,16 @@ void ModSyncEditor::resized()
         placeKnob ("latency", r.removeFromLeft (w).withHeight (118));
     }
     {
-        auto r = swingPanel.bounds.reduced (10).withTrimmedTop (22);
-        placeKnob ("swing", r.removeFromTop (118).withSizeKeepingCentre (110, 118));
-        r.removeFromTop (16);
-        placeBox ("swingOn", r.removeFromTop (40));
-    }
-    {
         auto r = seqPanel.bounds.reduced (12).withTrimmedTop (22);
-        auto boxes = r.removeFromLeft (juce::jmin (230, r.getWidth() / 2));
+        auto boxes = r.removeFromLeft (juce::jmin (240, r.getWidth() / 2));
         r.removeFromLeft (12);
         placeBox ("resolution", boxes.removeFromTop (40)); boxes.removeFromTop (12);
         placeBox ("startMode", boxes.removeFromTop (40));  boxes.removeFromTop (12);
         placeBox ("chase", boxes.removeFromTop (40));
         auto knobs = r.removeFromTop (118);
-        const int w = knobRow (knobs, 3);
+        const int w = knobRow (knobs, 4);
         placeKnob ("patternSteps", knobs.removeFromLeft (w));
+        placeKnob ("patternBars", knobs.removeFromLeft (w));
         placeKnob ("resetLead", knobs.removeFromLeft (w));
         placeKnob ("chaseInterval", knobs.removeFromLeft (w));
         r.removeFromTop (14);
@@ -467,7 +551,27 @@ void ModSyncEditor::resized()
         placeKnob ("level", r.removeFromLeft (w).withHeight (118));
     }
 
-    // row 2: Q960 graph | calibration
+    // row 2: groove (swing) and the rhythm output
+    groovePanel.bounds = area.removeFromTop (150);
+    area.removeFromTop (gap);
+    {
+        auto r = groovePanel.bounds.reduced (12).withTrimmedTop (20);
+        placeKnob ("swing", r.removeFromLeft (100).withHeight (112));
+        r.removeFromLeft (8);
+        auto col = r.removeFromLeft (110);
+        col.removeFromTop (8);
+        placeBox ("swingOn", col.removeFromTop (40));
+        r.removeFromLeft (20);
+        auto rcol = r.removeFromLeft (270);
+        rcol.removeFromTop (8);
+        placeBox ("rhythm", rcol.removeFromTop (40));
+        rcol.removeFromTop (10);
+        placeBox ("rhythmPhase", rcol.removeFromTop (40));
+        r.removeFromLeft (20);
+        rhythmStrip.setBounds (r.withTrimmedTop (8));
+    }
+
+    // row 3: Q960 graph | calibration
     graphPanel.bounds = area.removeFromLeft (area.getWidth() / 2 - gap / 2);
     area.removeFromLeft (gap);
     calPanel.bounds = area;
@@ -514,20 +618,32 @@ void ModSyncEditor::timerCallback()
         lastStartCount = proc.startCount.load();
         if (proc.startChase.load() > 0) chaseLed.flash();
     }
-    for (auto* led : { &clockLed, &resetLed, &barLed, &chaseLed })
+    {
+        const auto a = proc.outputActivity[(size_t) modsync::kRhythm].load();
+        if (a != lastActivity[(size_t) modsync::kRhythm])
+        {
+            lastActivity[(size_t) modsync::kRhythm] = a;
+            rhythmLed.flash();
+        }
+    }
+    for (auto* led : { &clockLed, &resetLed, &barLed, &rhythmLed, &chaseLed })
         led->decay();
     stepStrip.set (proc.isPlaying() ? proc.patternStep.load() : -1, proc.patternLength.load());
+    rhythmStrip.set ((int) proc.apvts.getRawParameterValue ("rhythm")->load(), proc.isPlaying() ? proc.rhythmCell.load() : -1);
 
     if (++tick % 3 != 0)
         return;     // the rest at 10 Hz
 
     juce::String s;
     s << (proc.isPlaying() ? "Playing" : "Stopped")
-      << "   |   reported latency " << juce::String (proc.activeLatencyMs(), 0) << " ms";
+      << "   |   latency " << juce::String (proc.activeLatencyMs(), 0) << " ms"
+      << "   |   " << proc.tsNum.load() << "/" << proc.tsDen.load() << ", pattern " << proc.patternLength.load() << " steps";
+    if (proc.apvts.getRawParameterValue ("patternBars")->load() >= 0.5f)
+        s << " (" << (int) proc.apvts.getRawParameterValue ("patternBars")->load() << " bars)";
     if (proc.latencyChangePending())
         s << " (new budget applies when stopped)";
     if (proc.apvts.getRawParameterValue ("outCoupling")->load() < 0.5f)
-        s << "   |   AC outputs: Run and lanes send triggers";
+        s << "   |   AC outputs";
     if (proc.startCount.load() > 0)
     {
         s << "   |   last start: ";

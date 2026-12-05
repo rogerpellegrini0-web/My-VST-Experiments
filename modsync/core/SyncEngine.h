@@ -37,6 +37,7 @@ enum Output : int
     kLane2,
     kLane3,
     kLane4,
+    kRhythm,      // rhythm pattern (or a copy of the clock) -> 568 SHIFT IN 3 (voice 2's row)
     kNumOutputs
 };
 
@@ -58,6 +59,12 @@ enum class ChaseMode
 };
 
 enum class LaneMode { Gate, Trigger };
+
+enum class RhythmPhase
+{
+    RestartEachPattern,   // the rhythm starts again on every pattern start (bar 1 of the pattern)
+    Free                  // the rhythm runs from bar 1 of the song on (polymeters keep phasing)
+};
 
 enum class SwingUnit { Sixteenth, Eighth };   // the note value that is swung
 
@@ -88,6 +95,12 @@ struct Settings
     double    swingPercent   = 50.0;
     SwingUnit swingOn        = SwingUnit::Sixteenth;
     bool   resyncEachPattern = false;   // send a reset before every pattern start too
+
+    // Rhythm output: 0 = off (a copy of the clock, chase clocks included), i > 0 = pattern
+    // rhythmLibrary()[i - 1]. Hits follow the clock's timing; ratchets never come closer
+    // together than chaseIntervalMs (the 568's minimum clock spacing).
+    int         rhythm      = 0;
+    RhythmPhase rhythmPhase = RhythmPhase::RestartEachPattern;
 
     std::array<LaneMode, kNumLanes> laneMode { LaneMode::Gate, LaneMode::Gate, LaneMode::Gate, LaneMode::Gate };
     double retriggerGapMs    = 1.0;     // gate drops this long for an overlapping note-on
@@ -147,6 +160,8 @@ public:
 
     // Song position (beats) of step k's clock, with swing applied.
     double stepPpq (int64_t k) const noexcept;
+    // Swing applied to any song position (identity when swing is off).
+    double swingPpq (double ppq) const noexcept;
     bool   swingActive() const noexcept;
     int     droppedEvents() const noexcept { return dropped; }
 
@@ -168,6 +183,8 @@ public:
     uint32_t outputActivity (int out) const noexcept { return activity[(size_t) out]; }
     bool     isRunning() const noexcept { return running; }
     int      currentPatternStep() const noexcept { return running && lastStep >= 0 ? phaseOf (lastStep) : -1; }
+    // Which cell of the rhythm pattern was last reached (0-based), -1 = not running / off.
+    int      currentRhythmCell() const noexcept { return running && cfg.rhythm > 0 ? rhythmIndexShown : -1; }
 
 private:
     enum class EvType : uint8_t { Pulse, GateOn, GateOff };
@@ -191,6 +208,13 @@ private:
     void runSegment (int start, int end, double ppqAtStart, double ppqPerSample);
     void onStep (int64_t step, int sampleOffset);
     int  phaseOf (int64_t step) const;
+
+    // Rhythm cells are numbered from bar 1; with RestartEachPattern the numbering skips to
+    // the next pattern at each pattern start.
+    struct Cell { double ppq; double lengthPpq; char symbol; int index; };
+    Cell rhythmCell (int64_t r) const;
+    int64_t firstRhythmCellAt (double ppq) const;
+    void runRhythm (int start, int end, double ppqAtStart, double ppqPerSample);
 
     Settings cfg;
     double   sr = 48000.0;
@@ -217,6 +241,9 @@ private:
     bool     suppressStartClock = false;
     bool     running = false;       // sequence started (clocks flowing)
     int64_t  lastStep = -1;
+    int64_t  lastRhythmCell = -1;
+    double   runStartPpq = 0.0;     // rhythm hits are sent from here on
+    int      rhythmIndexShown = -1;
 
     // lanes
     std::array<int, kNumLanes> held {};

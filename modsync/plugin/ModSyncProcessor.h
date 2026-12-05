@@ -79,6 +79,9 @@ public:
     std::array<std::atomic<uint32_t>, modsync::kNumOutputs> outputActivity {};
     std::atomic<int>  patternStep { -1 };       // 0-based step of the pattern last clocked, -1 = not running
     std::atomic<int>  patternLength { 16 };
+    std::atomic<int>  tsNum { 4 }, tsDen { 4 };   // the host's time signature
+    std::atomic<int>  rhythmCell { -1 };          // cell of the rhythm pattern last reached
+    static juce::StringArray rhythmChoices();
     double activeLatencyMs() const noexcept { return latencyMsActive.load(); }
     bool   latencyChangePending() const;
 

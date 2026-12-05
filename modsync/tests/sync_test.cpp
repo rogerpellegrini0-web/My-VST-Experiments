@@ -3,9 +3,11 @@
 
 #include "Calibrator.h"
 #include "MidiLatencyMeter.h"
+#include "RhythmLibrary.h"
 #include "ModularSim.h"
 #include "SyncEngine.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <functional>
@@ -51,6 +53,8 @@ struct Harness
     std::vector<float> out[kNumOutputs], in[kNumInputs], nextIn[kNumInputs];
     std::vector<NoteEvent> notes;
     std::vector<float> laneTrace;   // lane 1 output, every sample
+    std::vector<long long> clockEdges, rhythmEdges;   // rising edges, process-domain samples
+    float lastClock = 0.0f, lastRhythm = 0.0f;
 
     Harness()
     {
@@ -105,6 +109,10 @@ struct Harness
             rig.tick (o, r);
             for (int c = 0; c < kNumInputs; ++c) nextIn[c][(size_t) i] = r[c];
             laneTrace.push_back (out[kLane1][(size_t) i]);
+            const float c = out[kClock][(size_t) i], rh = out[kRhythm][(size_t) i];
+            if (c > 0.5f && lastClock <= 0.5f) clockEdges.push_back (tau + i);
+            if (rh > 0.5f && lastRhythm <= 0.5f) rhythmEdges.push_back (tau + i);
+            lastClock = c; lastRhythm = rh;
         }
         // What came back during this period is the next block's input (one buffer of delay,
         // as with a real driver).
@@ -136,6 +144,22 @@ struct Harness
     {
         const double tauStep = tauAtPlay + (ppq - ppqAtPlay) * 60.0 / bpm * sr;
         return tauStep + eng.latencySamples() - s.advanceMs * sr / 1000.0 + rig.outLatency + rig.respond568;
+    }
+
+    // Where the plugin's output should rise for song position `ppq` (process domain, no
+    // interface): the latency budget minus the advance after the song position.
+    double expectedOutAt (double ppq) const
+    {
+        return tauAtPlay + (ppq - ppqAtPlay) * 60.0 / bpm * sr + eng.latencySamples() - s.advanceMs * sr / 1000.0;
+    }
+
+    // Song positions (beats) of the rhythm output's rising edges.
+    std::vector<double> rhythmPpqs() const
+    {
+        std::vector<double> v;
+        for (auto e : rhythmEdges)
+            v.push_back (ppqAtPlay + ((double) e - eng.latencySamples() + s.advanceMs * sr / 1000.0 - tauAtPlay) * bpm / 60.0 / sr);
+        return v;
     }
 
     // Where the 568 should play step k (hardware time), for a run started with play().
@@ -901,6 +925,221 @@ static void testOnsetDetector()
     CHECK (! Calibrator::findOnset (quiet.data(), 4000, 1000, 960, 2000, onset), "found silence");
 }
 
+static int rhythmIndex (const char* name)
+{
+    const auto& lib = rhythmLibrary();
+    for (size_t i = 0; i < lib.size(); ++i)
+        if (lib[i].name == name)
+            return (int) i + 1;
+    std::printf ("  no rhythm called %s\n", name);
+    return 0;
+}
+
+// The song positions (beats) a pattern should hit, from `from` to `to`, unswung, no ratchets.
+static std::vector<double> expectedHits (const char* hits, int grid, double from, double to, double restartBeats = 0.0)
+{
+    std::vector<double> v;
+    const int len = (int) std::string (hits).size();
+    if (restartBeats <= 0.0)
+    {
+        for (long long r = 0; r < (long long) (to * grid) + 1; ++r)
+        {
+            const double p = (double) r / grid;
+            if (p >= from - 1e-9 && p < to - 1e-9 && hits[r % len] != '.') v.push_back (p);
+        }
+        return v;
+    }
+    for (double m = 0.0; m < to; m += restartBeats)
+        for (int j = 0; j < (int) std::ceil (restartBeats * grid - 1e-9); ++j)
+        {
+            const double p = m + (double) j / grid;
+            if (p >= from - 1e-9 && p < to - 1e-9 && hits[j % len] != '.') v.push_back (p);
+        }
+    return v;
+}
+
+static bool sameHits (const std::vector<double>& got, const std::vector<double>& want, double tolBeats, const char* what, bool quiet = false)
+{
+    bool ok = got.size() == want.size();
+    for (size_t i = 0; ok && i < got.size(); ++i)
+        ok = std::abs (got[i] - want[i]) <= tolBeats;
+    if (! ok && ! quiet)
+    {
+        std::printf ("  %s: got %zu hits, want %zu\n    got :", what, got.size(), want.size());
+        for (size_t i = 0; i < std::min<size_t> (got.size(), 24); ++i) std::printf (" %.3f", got[i]);
+        std::printf ("\n    want:");
+        for (size_t i = 0; i < std::min<size_t> (want.size(), 24); ++i) std::printf (" %.3f", want[i]);
+        std::printf ("\n");
+    }
+    return ok;
+}
+
+static void testRhythmOutput()
+{
+    section ("rhythm output (568 SHIFT IN 3)");
+    const double tol = 1.5 / 24000.0;   // 1.5 samples at 120 bpm, in beats
+
+    // Off: an exact copy of the clock, chase clocks and resyncs included.
+    for (double from : { 0.0, 1.25 })
+    {
+        Harness h;
+        h.s.resyncEachPattern = true;
+        h.s.patternSteps = 16;
+        h.init();
+        h.runSamples (4800);
+        h.play (from);
+        h.runSamples ((long long) (h.sps() * 40));
+        h.stopAndFlush();
+        std::printf ("  off, start at beat %.2f: %zu clocks, %zu rhythm pulses\n", from, h.clockEdges.size(), h.rhythmEdges.size());
+        CHECK (h.clockEdges.size() > 30 && h.clockEdges == h.rhythmEdges, "rhythm off is not a copy of the clock");
+    }
+
+    // A clave lands on the clock's 16ths, bar after bar.
+    {
+        Harness h;
+        h.s.rhythm = rhythmIndex ("Son clave 3-2");
+        h.init();
+        h.runSamples (4800);
+        h.play (0.0);
+        h.runSamples ((long long) (h.sps() * 32 - 10));
+        h.stopAndFlush();
+        CHECK (sameHits (h.rhythmPpqs(), expectedHits ("x..x..x...x.x...", 4, 0.0, 8.0), tol, "son clave"), "son clave hits");
+        for (auto e : h.rhythmEdges)
+            CHECK (std::find (h.clockEdges.begin(), h.clockEdges.end(), e) != h.clockEdges.end(), "clave hit at %lld is not on a clock", e);
+    }
+
+    // A waltz in 3/4 (12 steps of 1/16), restarting each pattern: beats 2 and 3 of each bar.
+    {
+        Harness h;
+        h.s.patternSteps = 12;
+        h.s.rhythm = rhythmIndex ("Waltz (pah-pah)");
+        h.init();
+        h.runSamples (4800);
+        h.play (0.0);
+        h.runSamples ((long long) (h.sps() * 36 - 10));
+        h.stopAndFlush();
+        CHECK (sameHits (h.rhythmPpqs(), { 1, 2, 4, 5, 7, 8 }, tol, "waltz"), "waltz hits");
+    }
+
+    // A 13-step phase figure: restarted on every 16-step pattern, or left free-running.
+    for (RhythmPhase ph : { RhythmPhase::RestartEachPattern, RhythmPhase::Free })
+    {
+        Harness h;
+        h.s.patternSteps = 16;
+        h.s.rhythm = rhythmIndex ("Phase 13");
+        h.s.rhythmPhase = ph;
+        h.init();
+        h.runSamples (4800);
+        h.play (0.0);
+        h.runSamples ((long long) (h.sps() * 48 - 10));
+        h.stopAndFlush();
+        const bool restart = ph == RhythmPhase::RestartEachPattern;
+        CHECK (sameHits (h.rhythmPpqs(), expectedHits ("xx.xxx.xx.xxx", 4, 0.0, 12.0, restart ? 4.0 : 0.0), tol,
+                         restart ? "phase 13 restart" : "phase 13 free"), "phase 13 hits");
+    }
+
+    // Mid-pattern start: chased (hits from the start position) or waiting (hits from the
+    // next pattern start); the rhythm never runs ahead of the sequence.
+    for (ChaseMode cm : { ChaseMode::Burst, ChaseMode::WaitForPattern })
+    {
+        Harness h;
+        h.s.chase = cm;
+        h.s.rhythm = rhythmIndex ("8ths");
+        h.init();
+        h.runSamples (4800);
+        h.play (1.25);
+        h.runSamples ((long long) (h.sps() * 30));
+        h.stopAndFlush();
+        const double first = cm == ChaseMode::Burst ? 1.5 : 4.0;
+        const auto got = h.rhythmPpqs();
+        CHECK (! got.empty() && std::abs (got.front() - first) <= tol, "%s: first rhythm hit at %.3f, want %.3f",
+               cm == ChaseMode::Burst ? "chase" : "wait", got.empty() ? -1.0 : got.front(), first);
+    }
+
+    // Ratchets: evenly spaced inside the cell, never closer than the chase interval.
+    {
+        Harness h;
+        h.s.rhythm = rhythmIndex ("Ratchet on each beat");   // "2xxx"
+        h.init();
+        h.runSamples (4800);
+        h.play (0.0);
+        h.runSamples ((long long) (h.sps() * 16 - 10));
+        h.stopAndFlush();
+        const auto got = h.rhythmPpqs();
+        std::vector<double> want;
+        for (int b = 0; b < 4; ++b)
+            for (double x : { 0.0, 0.125, 0.25, 0.5, 0.75 }) want.push_back (b + x);
+        CHECK (sameHits (got, want, tol, "ratchet"), "ratchet hits");
+    }
+    {
+        Harness h;
+        h.bpm = 400.0;                                        // a 16th = 37.5 ms
+        h.s.rhythm = rhythmIndex ("Ratchet turnaround");      // ends "2x34"
+        h.init();
+        h.runSamples (4800);
+        h.play (0.0);
+        h.runSamples ((long long) (h.sps() * 32));
+        h.stopAndFlush();
+        long long minGap = 1 << 30;
+        for (size_t i = 1; i < h.rhythmEdges.size(); ++i) minGap = std::min (minGap, h.rhythmEdges[i] - h.rhythmEdges[i - 1]);
+        std::printf ("  fast ratchets at 400 bpm: %zu pulses, closest %.1f ms\n", h.rhythmEdges.size(), minGap * 1000.0 / h.sr);
+        CHECK (minGap >= (long long) (h.s.chaseIntervalMs * h.sr / 1000.0) - 1, "ratchets %lld samples apart", minGap);
+        // per bar: 12 + 2 + 1 + 3 + (4 thinned to 3) = 21
+        CHECK (h.rhythmEdges.size() == 42, "fast ratchet pulses %zu", h.rhythmEdges.size());
+    }
+
+    // Swing: the hits that land on clock steps move with the clock.
+    {
+        Harness h;
+        h.s.swingPercent = 66.7;
+        h.s.rhythm = rhythmIndex ("16ths");
+        h.init();
+        h.runSamples (4800);
+        h.play (0.0);
+        h.runSamples ((long long) (h.sps() * 16 - 10));
+        h.stopAndFlush();
+        CHECK (h.clockEdges.size() == 16 && h.clockEdges == h.rhythmEdges, "swung rhythm doesn't follow the swung clock");
+    }
+
+    // Mutation depends only on the song position: the same bars sound the same whether the
+    // song is played from bar 1 or from bar 5, and the figure does change.
+    {
+        auto run = [] (double from, double to)
+        {
+            Harness h;
+            h.s.rhythm = rhythmIndex ("Mutating 16ths");
+            h.s.rhythmPhase = RhythmPhase::Free;
+            h.init();
+            h.runSamples (4800);
+            h.play (from);
+            h.runSamples ((long long) ((to - from) * 4 * h.sps() - 10));
+            h.stopAndFlush();
+            return h.rhythmPpqs();
+        };
+        const auto all = run (0.0, 32.0), late = run (16.0, 32.0);
+        std::vector<double> tail;
+        for (double p : all) if (p >= 16.0 - 1e-6) tail.push_back (p);
+        CHECK (sameHits (late, tail, tol, "mutation from bar 5"), "mutation not deterministic");
+        const auto base = expectedHits ("xx.xxx.xx.xxx.x.", 4, 0.0, 32.0);
+        CHECK (! sameHits (all, base, tol, "", true), "mutating pattern never changed");
+        std::vector<double> firstTwoBars;
+        for (double p : all) if (p < 8.0 - 1e-6) firstTwoBars.push_back (p);
+        CHECK (sameHits (firstTwoBars, expectedHits ("xx.xxx.xx.xxx.x.", 4, 0.0, 8.0), tol, "mutation bars 1-2"), "first two bars not the base figure");
+    }
+
+    // The library itself: every pattern has a sensible grid and only known symbols.
+    for (const auto& p : rhythmLibrary())
+    {
+        bool ok = p.grid >= 1 && ! p.hits.empty() && ! p.name.empty() && ! p.group.empty();
+        for (char ch : p.hits) ok = ok && (ch == 'x' || ch == '.' || (ch >= '2' && ch <= '4'));
+        CHECK (ok, "bad pattern %s", p.name.c_str());
+    }
+    CHECK (euclid (3, 8) == "x..x..x." && euclid (5, 8) == "x.xx.xx." && euclid (7, 16) == "x..x.x.x..x.x.x."
+           && euclid (4, 4) == "xxxx" && euclid (0, 5) == ".....",
+           "euclid %s %s %s", euclid (3, 8).c_str(), euclid (5, 8).c_str(), euclid (7, 16).c_str());
+    std::printf ("  library: %zu patterns\n", rhythmLibrary().size());
+}
+
 int main()
 {
     testOnsetDetector();
@@ -919,6 +1158,7 @@ int main()
     testSwing();
     testJitterFreeWithOddBlocksAndTempoChange();
     testLanes();
+    testRhythmOutput();
     testMidiLatencyMeter();
 
     std::printf ("\n%d checks, %d failed\n", checks, failures);

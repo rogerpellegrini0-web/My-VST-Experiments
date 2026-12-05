@@ -1,11 +1,20 @@
 #include "ModSyncProcessor.h"
 #include "ModSyncEditor.h"
+#include "RhythmLibrary.h"
 
 using namespace modsync;
 
 const char* ModSyncProcessor::outputNames[kNumOutputs] = {
-    "Clock", "Reset", "Run", "Bar", "Lane 1", "Lane 2", "Lane 3", "Lane 4"
+    "Clock", "Reset", "Run", "Bar", "Lane 1", "Lane 2", "Lane 3", "Lane 4", "Rhythm"
 };
+
+juce::StringArray ModSyncProcessor::rhythmChoices()
+{
+    juce::StringArray names { "Off (copy of clock)" };
+    for (const auto& p : rhythmLibrary())
+        names.add (juce::String (p.name));
+    return names;
+}
 
 namespace
 {
@@ -56,6 +65,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout ModSyncProcessor::createLayo
     // Sequencer
     l.add (std::make_unique<juce::AudioParameterChoice> (id ("resolution"), "Clock Resolution", resolutionNames, 2));
     l.add (std::make_unique<juce::AudioParameterInt>    (id ("patternSteps"), "Pattern Length", 1, 128, 16));
+    l.add (std::make_unique<juce::AudioParameterInt>    (id ("patternBars"), "Pattern Bars", 0, 16, 0,
+           juce::AudioParameterIntAttributes().withStringFromValueFunction (
+               [] (int v, int) { return v == 0 ? juce::String ("use steps") : juce::String (v) + (v == 1 ? " bar" : " bars"); })));
     l.add (std::make_unique<juce::AudioParameterChoice> (id ("startMode"), "Start Behaviour",
            juce::StringArray { "Reset, then clock plays step 1", "Reset plays step 1", "Reset, one silent clock, then step 1" }, 0));
     l.add (std::make_unique<juce::AudioParameterChoice> (id ("chase"), "Mid-pattern Start",
@@ -66,6 +78,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout ModSyncProcessor::createLayo
            juce::AudioParameterFloatAttributes().withStringFromValueFunction (
                [] (float v, int) { return v <= 50.05f ? juce::String ("straight") : juce::String (v, 1) + " %"; })));
     l.add (std::make_unique<juce::AudioParameterChoice> (id ("swingOn"), "Swing On", juce::StringArray { "1/16", "1/8" }, 0));
+    l.add (std::make_unique<juce::AudioParameterChoice> (id ("rhythm"), "Rhythm", rhythmChoices(), 0));
+    l.add (std::make_unique<juce::AudioParameterChoice> (id ("rhythmPhase"), "Rhythm Phase",
+           juce::StringArray { "Restart each pattern", "Free-running" }, 0));
     l.add (std::make_unique<juce::AudioParameterBool>   (id ("resync"),      "Reset Every Pattern", false));
     l.add (std::make_unique<juce::AudioParameterBool>   (id ("resetOnStop"), "Reset On Stop", false));
 
@@ -145,6 +160,19 @@ Settings ModSyncProcessor::readSettings() const
     s.stepsPerBeat      = resolutionSteps[juce::jlimit (0, 5, (int) v ("resolution"))];
     s.patternSteps      = (int) v ("patternSteps");
     {
+        // Pattern Bars > 0: the pattern is that many bars of the host's time signature.
+        const int bars = (int) v ("patternBars");
+        const int num = tsNum.load(), den = tsDen.load();
+        if (bars > 0 && num > 0 && den > 0)
+        {
+            const double steps = bars * num * (4.0 / den) * s.stepsPerBeat;
+            if (steps >= 1.0 && std::abs (steps - std::round (steps)) < 1e-6)
+                s.patternSteps = juce::jlimit (1, 1024, (int) std::round (steps));
+        }
+    }
+    s.rhythm            = juce::jlimit (0, (int) rhythmLibrary().size(), (int) v ("rhythm"));
+    s.rhythmPhase       = (int) v ("rhythmPhase") == 0 ? RhythmPhase::RestartEachPattern : RhythmPhase::Free;
+    {
         const int sm = (int) v ("startMode");
         s.startMode = sm == 1 ? StartMode::ResetIsFirstStep : sm == 2 ? StartMode::ResetThenExtraClock : StartMode::ResetThenClock;
     }
@@ -180,6 +208,11 @@ void ModSyncProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             if (auto p = pos->getPpqPosition()) t.ppq = *p;
             if (auto b = pos->getBpm())         t.bpm = *b;
             t.looping = pos->getIsLooping();
+            if (auto ts = pos->getTimeSignature())
+            {
+                tsNum = ts->numerator;
+                tsDen = ts->denominator;
+            }
             if (auto lp = pos->getLoopPoints())
             {
                 t.loopStartPpq = lp->ppqStart;
@@ -239,6 +272,7 @@ void ModSyncProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         outputActivity[(size_t) i].store (engine.outputActivity (i), std::memory_order_relaxed);
     patternStep = engine.currentPatternStep();
     patternLength = engine.settings().patternSteps;
+    rhythmCell = engine.currentRhythmCell();
     {
         const auto si = engine.lastStart();
         if (si.count != startCount.load())
@@ -331,6 +365,7 @@ void ModSyncProcessor::applyMoon568Preset()
 {
     setParameterValue ("resolution", 2.0f);     // 1/16
     setParameterValue ("patternSteps", 32.0f);
+    setParameterValue ("patternBars", 0.0f);    // 32 steps whatever the time signature (the 568's row)
     setParameterValue ("startMode", 0.0f);      // Reset, then clock plays step 1
     setParameterValue ("chase", 1.0f);          // Chase (falls back to waiting when it can't)
     setParameterValue ("resetLead", 10.0f);
