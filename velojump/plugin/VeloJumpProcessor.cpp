@@ -70,6 +70,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout VeloJumpProcessor::createLay
                 .withStringFromValueFunction (jumpText)
                 .withValueFromStringFunction (jumpParse)));
 
+        group->addChild (std::make_unique<juce::AudioParameterBool> (
+            juce::ParameterID { paramId (i, "Keep"), 1 }, n + "Keep Original", d.keepOriginal));
         group->addChild (std::make_unique<juce::AudioParameterInt> (
             juce::ParameterID { paramId (i, "VelOfs"), 1 }, n + "Velocity Offset", -kMaxVelocityOffset, kMaxVelocityOffset,
             d.velocityOffset, juce::AudioParameterIntAttributes()
@@ -106,6 +108,7 @@ VeloJumpProcessor::VeloJumpProcessor()
         r.range   = apvts.getRawParameterValue (paramId (i, "Range"));
         r.jump    = apvts.getRawParameterValue (paramId (i, "Jump"));
         r.velOfs  = apvts.getRawParameterValue (paramId (i, "VelOfs"));
+        r.keep    = apvts.getRawParameterValue (paramId (i, "Keep"));
         r.cc      = apvts.getRawParameterValue (paramId (i, "CC"));
         r.ccValue = apvts.getRawParameterValue (paramId (i, "CCVal"));
         r.channel = apvts.getRawParameterValue (paramId (i, "Chan"));
@@ -136,6 +139,7 @@ Window VeloJumpProcessor::readWindow (int i) const noexcept
     w.range   = juce::roundToInt (r.range->load());
     w.jump    = juce::roundToInt (r.jump->load());
     w.velocityOffset = juce::roundToInt (r.velOfs->load());
+    w.keepOriginal = r.keep->load() >= 0.5f;
     w.cc      = juce::roundToInt (r.cc->load());
     w.ccValue = juce::roundToInt (r.ccValue->load());
     w.channel = juce::roundToInt (r.channel->load());
@@ -178,6 +182,8 @@ void VeloJumpProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mid
         {
             const auto o = core.outputFor (ch - 1, m.getNoteNumber());
             out.addEvent (juce::MidiMessage::aftertouchChange (o.channel + 1, o.note, m.getAfterTouchValue()), pos);
+            if (o.alsoOriginal && (o.channel != ch - 1 || o.note != m.getNoteNumber()))
+                out.addEvent (m, pos);
         }
         else
         {

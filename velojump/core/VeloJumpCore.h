@@ -7,7 +7,8 @@
 // velocity is offset, it can go out on a different MIDI channel, and it can be framed by a
 // controller (CC) message: the CC value is sent just before the harmonic note starts and
 // the CC returns to 0 just after it ends. When windows overlap, the lowest-numbered window
-// wins. Notes outside every window pass through unchanged.
+// wins. Notes outside every window pass through unchanged. With "keep original" on, the
+// played note sounds unchanged as well, and the harmonic note is layered on top.
 //
 // The core remembers what every held note was turned into, so its note-off (and polyphonic
 // aftertouch) goes to the same output note and channel even if the settings change while
@@ -42,6 +43,7 @@ namespace velojump
         int  cc      = kCcOff;       // controller number 0..119, or kCcOff
         int  ccValue = 127;          // value sent when the harmonic note starts (0 when it ends)
         int  channel = kSameChannel; // output channel 1..16, or kSameChannel
+        bool keepOriginal = false;   // also play the original note, unchanged, under the harmonic note
 
         int  low()  const noexcept;   // lowest velocity inside the window (>= 1)
         int  high() const noexcept;   // highest velocity inside the window (<= 127)
@@ -89,9 +91,9 @@ namespace velojump
         // Appends the MIDI to send and returns the window the note had fired, or -1.
         int noteOff (int channel, int note, int velocity, Events& out);
 
-        struct Output { int channel; int note; };
+        struct Output { int channel; int note; bool alsoOriginal; };
         // Where a held input note currently sounds (for polyphonic aftertouch); the note
-        // itself if it isn't held.
+        // itself if it isn't held. alsoOriginal: the original note sounds too.
         Output outputFor (int channel, int note) const noexcept;
 
         // Number of held notes each window has turned into harmonic notes (drives the indicators).
@@ -111,6 +113,7 @@ namespace velojump
             int8_t outCh  = 0;
             int8_t window = -1;
             int8_t cc     = kCcOff;
+            bool   original = false;   // the unchanged original note sounds too
         };
 
         std::array<Window, kNumWindows> windows;

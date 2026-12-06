@@ -77,6 +77,7 @@ private:
         std::atomic<float>* range {};
         std::atomic<float>* jump {};
         std::atomic<float>* velOfs {};
+        std::atomic<float>* keep {};
         std::atomic<float>* cc {};
         std::atomic<float>* ccValue {};
         std::atomic<float>* channel {};

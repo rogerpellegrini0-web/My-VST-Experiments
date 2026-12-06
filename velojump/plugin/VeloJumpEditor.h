@@ -56,6 +56,9 @@ private:
     Knob trigger, range, jump;
     Knob velOfs, channel, ccNum, ccVal;   // the harmonic note
     juce::Rectangle<int> harmonicHeading;
+    juce::ToggleButton keepButton;
+    juce::Label keepLabel;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> keepAttachment;
     juce::Label intervalLabel, spanLabel;
     velojump::Window shown {};
 };

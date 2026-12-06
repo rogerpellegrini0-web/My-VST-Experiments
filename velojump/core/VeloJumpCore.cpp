@@ -88,6 +88,7 @@ namespace velojump
         int outCh   = channel;
         int outVel  = velocity;
         int cc      = kCcOff;
+        bool keep   = false;
 
         if (window >= 0)
         {
@@ -102,11 +103,18 @@ namespace velojump
                     outCh = w.channel - 1;
                 if (w.cc >= 0 && w.cc <= kMaxCc)
                     cc = w.cc;
+                keep = w.keepOriginal;
             }
             else
             {
                 window = -1;   // would leave the MIDI note range: play the note as it is
             }
+        }
+
+        if (keep)   // the original first, then the harmonic note on top
+        {
+            out.push_back ({ Event::Type::noteOn, (uint8_t) channel, (uint8_t) note, (uint8_t) velocity });
+            ++noteCount[(size_t) channel][(size_t) note];
         }
 
         if (cc >= 0)   // the CC is in place before the harmonic note starts
@@ -122,6 +130,7 @@ namespace velojump
         slot.outCh  = (int8_t) outCh;
         slot.window = (int8_t) window;
         slot.cc     = (int8_t) cc;
+        slot.original = keep;
         ++noteCount[(size_t) outCh][(size_t) outNote];
         if (window >= 0)
             ++held[(size_t) window];
@@ -160,6 +169,15 @@ namespace velojump
                 out.push_back ({ Event::Type::controller, (uint8_t) outCh, (uint8_t) slot.cc, 0 });
         }
 
+        if (slot.original)
+        {
+            auto& c = noteCount[(size_t) channel][(size_t) note];
+            if (c > 0)
+                --c;
+            if (c == 0)
+                out.push_back ({ Event::Type::noteOff, (uint8_t) channel, (uint8_t) note, vel });
+        }
+
         if (window >= 0 && held[(size_t) window] > 0)
             --held[(size_t) window];
 
@@ -170,7 +188,7 @@ namespace velojump
     Core::Output Core::outputFor (int channel, int note) const noexcept
     {
         const auto& slot = inputs[(size_t) channel][(size_t) note];
-        return slot.out >= 0 ? Output { slot.outCh, slot.out } : Output { channel, note };
+        return slot.out >= 0 ? Output { slot.outCh, slot.out, slot.original } : Output { channel, note, false };
     }
 
     void Core::resetChannel (int channel, Events& out)

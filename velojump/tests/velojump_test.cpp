@@ -30,6 +30,7 @@ static void testDefaults()
         CHECK (x.velocityOffset < 0);
         CHECK_EQ (x.cc, kCcOff);
         CHECK_EQ (x.channel, kSameChannel);
+        CHECK (! x.keepOriginal);
     }
 
     // Default windows must not overlap, and must stay inside 1..127.
@@ -235,6 +236,60 @@ static void testOutputChannel()
     CHECK (same (release (c, 0, 63), { off (0, 63) }));
 }
 
+static void testKeepOriginal()
+{
+    Core c;   // defaults: -20 velocity offset
+    auto w = c.getWindow (0);
+    w.keepOriginal = true;
+    c.setWindow (0, w);
+
+    // The original plays unchanged, the harmonic note is layered on top; both end together.
+    int win = -2;
+    CHECK (same (press (c, 0, 60, 96, &win), { on (0, 60, 96), on (0, 72, 76) }));
+    CHECK_EQ (win, 0);
+    CHECK_EQ (c.heldInWindow (0), 1);
+    CHECK (c.outputFor (0, 60).alsoOriginal);
+    CHECK (same (release (c, 0, 60, 12), { off (0, 72, 12), off (0, 60, 12) }));
+    CHECK_EQ (c.heldInWindow (0), 0);
+
+    // Other windows still replace the note; notes outside every window play once.
+    CHECK (same (press (c, 0, 62, 108), { on (0, 81, 88) }));
+    CHECK (! c.outputFor (0, 62).alsoOriginal);
+    CHECK (same (press (c, 0, 64, 40), { on (0, 64, 40) }));
+
+    // With a CC and another channel: the original stays on its own channel with no CC.
+    w.cc = 74;
+    w.ccValue = 100;
+    w.channel = 5;
+    c.setWindow (0, w);
+    CHECK (same (press (c, 1, 50, 97), { on (1, 50, 97), cc (4, 74, 100), on (4, 62, 77) }));
+    CHECK (same (release (c, 1, 50), { off (4, 62), cc (4, 74, 0), off (1, 50) }));
+
+    // Switching it off while a note is held: that note still ends both of its notes.
+    w.channel = kSameChannel;
+    w.cc = kCcOff;
+    c.setWindow (0, w);
+    press (c, 2, 60, 96);
+    w.keepOriginal = false;
+    c.setWindow (0, w);
+    CHECK (same (release (c, 2, 60), { off (2, 72), off (2, 60) }));
+
+    // Jump 0 on the same channel: two note-ons on one key, a single note-off at the end.
+    w.keepOriginal = true;
+    w.jump = 0;
+    c.setWindow (0, w);
+    CHECK (same (press (c, 3, 60, 96), { on (3, 60, 96), on (3, 60, 76) }));
+    CHECK (same (release (c, 3, 60), { off (3, 60) }));
+
+    // All Notes Off ends the original too.
+    w.jump = 12;
+    c.setWindow (0, w);
+    press (c, 4, 60, 96);
+    Events e;
+    c.resetChannel (4, e);
+    CHECK (same (e, { off (4, 72), off (4, 60) }));
+}
+
 static void testChannelsAreSeparate()
 {
     Core c = plainCore();
@@ -340,6 +395,7 @@ int main()
     testVelocityOffset();
     testCcFramesHarmonicNote();
     testOutputChannel();
+    testKeepOriginal();
     testChannelsAreSeparate();
     testSharedOutputNote();
     testRetrigger();

@@ -186,6 +186,17 @@ WindowPanel::WindowPanel (VeloJumpProcessor& p, int i)
     onAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
         processor.apvts, VeloJumpProcessor::paramId (i, "On"), onButton);
 
+    keepButton.getProperties().set ("accent", (int) accent.getARGB());
+    keepButton.setTooltip ("Also play the original note, unchanged, under the harmonic note");
+    addAndMakeVisible (keepButton);
+    keepAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
+        processor.apvts, VeloJumpProcessor::paramId (i, "Keep"), keepButton);
+    keepLabel.setText ("KEEP ORIGINAL", juce::dontSendNotification);
+    keepLabel.setFont (juce::FontOptions (11.0f, juce::Font::bold));
+    keepLabel.setColour (juce::Label::textColourId, kDim);
+    keepLabel.setJustificationType (juce::Justification::centredLeft);
+    addAndMakeVisible (keepLabel);
+
     setupKnob (trigger, "Vel", "TRIGGER VEL");
     setupKnob (range, "Range", juce::String::fromUTF8 ("WINDOW \xc2\xb1").toRawUTF8());
     setupKnob (jump, "Jump", "JUMP");
@@ -380,7 +391,11 @@ void WindowPanel::resized()
 
     r.removeFromTop (8);
     harmonicHeading = r.removeFromTop (20);
-    r.removeFromTop (4);
+    r.removeFromTop (6);
+    auto keepRow = r.removeFromTop (22).reduced (8, 0);
+    keepButton.setBounds (keepRow.removeFromRight (52));
+    keepLabel.setBounds (keepRow);
+    r.removeFromTop (6);
     pair (velOfs, channel, 84);
     r.removeFromTop (4);
     pair (ccNum, ccVal, 84);
@@ -401,7 +416,7 @@ VeloJumpEditor::VeloJumpEditor (VeloJumpProcessor& p)
     }
     seenNotes = p.activity.noteCount.load();
 
-    setSize (780, 690);
+    setSize (780, 720);
     startTimerHz (30);
 }
 
