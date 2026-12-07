@@ -1,5 +1,8 @@
 # Filament: waveguide physical modeling synth
 
+> This repository also contains **ModSync**, a VST3 that syncs Cubase to a modular
+> (clock, reset and gates as audio, with latency calibration). See [modsync/README.md](modsync/README.md).
+
 Filament is a polyphonic VST3 instrument that builds its sounds from digital waveguides.
 These are small simulations of vibrating strings and air columns, not samples or
 oscillators. It's built with [JUCE](https://juce.com) and tested with Cubase on Windows in mind.
