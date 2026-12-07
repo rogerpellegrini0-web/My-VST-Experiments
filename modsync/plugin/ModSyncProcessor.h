@@ -82,6 +82,7 @@ public:
     std::atomic<int>  tsNum { 4 }, tsDen { 4 };   // the host's time signature
     std::atomic<int>  rhythmCell { -1 };          // cell of the rhythm pattern last reached
     static juce::StringArray rhythmChoices();
+    static juce::StringArray grooveChoices();
     double activeLatencyMs() const noexcept { return latencyMsActive.load(); }
     bool   latencyChangePending() const;
 

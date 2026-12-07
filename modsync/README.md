@@ -30,13 +30,20 @@ Outputs, a Groove & Rhythm panel (swing, the rhythm menu and the pattern's cells
 Q960 graph and the calibration panel. The status line shows Cubase's time signature and
 the pattern length.
 
-## Swing / shuffle
+## Swing, shuffle and groove
 
 The **Swing** knob (50 % = straight, 66.7 % = triplet feel, 75 % max) delays every
 second clock pulse; **Swing On** picks 1/16 or 1/8. Everything the 568 does follows its
 clock, so the voices and the Q960 swing together, and the Advance keeps them on the swung
 grid. Beats and pattern starts never move, so resets, the home step and the Q960's stage
 9 work as before. It can be automated in Cubase. MIDI lanes follow Cubase's own timing.
+
+**Groove templates** add a timing feel on top: Samba, Bossa nova lilt, Viennese waltz,
+Habanera / tango lilt, Notes inégales (and a light version), MPC funk, Laid-back
+backbeat, Pushed offbeats, Compound lilt (6/8) and Triplet lilt (12/8). Each moves the
+positions of a short cycle by its own small amount (the first position never moves), and
+**Amount** scales it from straight (0 %) to 150 %. The 568, the Q960 and the Rhythm
+output all follow it.
 
 ## Rhythm output (568 row C / voice 2)
 
@@ -302,6 +309,10 @@ with a slow CV, the 511AC and the voices. They check:
   included); claves land on the clock's 16ths; a 3/4 waltz, 13-step figures (restarted
   and free-running), chased and waiting starts, ratchets (spaced at least the Chase
   Interval) and swing put every hit in place; mutation is the same from any start
+* groove templates put every clock where the template says (full and half Amount,
+  interpolated between template positions); the Rhythm output and chased starts follow
+* changing the rhythm, Rhythm Phase or Clock Resolution while playing carries on from
+  the current position, without silence or a burst
 * the MIDI meter finds a simulated converter's delay and jitter (also with AC inputs,
   mid-bar starts, other tempos, and no host MIDI delay compensation)
 

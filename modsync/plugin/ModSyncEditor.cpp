@@ -368,6 +368,7 @@ ModSyncEditor::ModSyncEditor (ModSyncProcessor& p)
 
     add ("advance");      add ("latency", "Latency");
     add ("swing");        add ("swingOn", "Swing On");
+    add ("groove", "Groove");               add ("grooveAmount", "Amount");
     add ("rhythm", "Rhythm (568 row 3)");   add ("rhythmPhase", "Rhythm Phase");
     add ("resolution", "Clock Resolution"); add ("startMode", "Start Behaviour"); add ("chase", "Mid-pattern Start");
     add ("patternSteps", "Pattern");        add ("patternBars", "Bars");
@@ -556,13 +557,17 @@ void ModSyncEditor::resized()
     area.removeFromTop (gap);
     {
         auto r = groovePanel.bounds.reduced (12).withTrimmedTop (20);
-        placeKnob ("swing", r.removeFromLeft (100).withHeight (112));
-        r.removeFromLeft (8);
-        auto col = r.removeFromLeft (110);
+        placeKnob ("swing", r.removeFromLeft (92).withHeight (112));
+        r.removeFromLeft (6);
+        auto col = r.removeFromLeft (170);
         col.removeFromTop (8);
         placeBox ("swingOn", col.removeFromTop (40));
-        r.removeFromLeft (20);
-        auto rcol = r.removeFromLeft (270);
+        col.removeFromTop (10);
+        placeBox ("groove", col.removeFromTop (40));
+        r.removeFromLeft (4);
+        placeKnob ("grooveAmount", r.removeFromLeft (86).withHeight (112));
+        r.removeFromLeft (16);
+        auto rcol = r.removeFromLeft (250);
         rcol.removeFromTop (8);
         placeBox ("rhythm", rcol.removeFromTop (40));
         rcol.removeFromTop (10);

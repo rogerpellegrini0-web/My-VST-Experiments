@@ -234,6 +234,8 @@ void SyncEngine::startAt (int sampleOffset, double ppq)
     }
 
     runStartPpq = (double) startStep / spb;
+    stepsPerBeatSeen = spb;
+    rhythmKeySeen = currentRhythmKey();
     if (cfg.rhythm > 0)
         lastRhythmCell = firstRhythmCellAt (ppq) - 1;
 
@@ -262,8 +264,9 @@ bool SyncEngine::swingActive() const noexcept
 double SyncEngine::stepPpq (int64_t k) const noexcept
 {
     const int spb = cfg.stepsPerBeat;
+    const double groove = cfg.groove > 0 ? grooveOffset ((double) k / spb) : 0.0;
     if (! swingActive())
-        return (double) k / spb;
+        return (double) k / spb + groove;
 
     // Piecewise-linear time warp over each group of two swing units.
     const int64_t u = (int64_t) std::llround ((cfg.swingOn == SwingUnit::Sixteenth ? 0.25 : 0.5) * spb);
@@ -273,7 +276,27 @@ double SyncEngine::stepPpq (int64_t k) const noexcept
     const double s = std::clamp (cfg.swingPercent / 100.0, 0.5, 0.75);
     const double y = x < u ? (double) x * 2.0 * s
                            : 2.0 * s * (double) u + (double) (x - u) * (2.0 - 2.0 * s);
-    return ((double) g0 + y) / spb;
+    return ((double) g0 + y) / spb + groove;
+}
+
+double SyncEngine::grooveOffset (double ppq) const noexcept
+{
+    const auto& lib = grooveLibrary();
+    if (cfg.groove <= 0 || cfg.groove > (int) lib.size())
+        return 0.0;
+    const auto& g = lib[(size_t) cfg.groove - 1];
+    const int64_t n = (int64_t) g.offsets.size();
+    if (n == 0 || g.grid < 1)
+        return 0.0;
+    const double amount = std::clamp (cfg.grooveAmount, 0.0, 1.5);
+    const double x = ppq * g.grid;
+    const double i0 = std::floor (x + 1e-9);
+    const double f = std::max (0.0, x - i0);
+    const int64_t i = (int64_t) i0;
+    const double o0 = g.offsets[(size_t) (((i % n) + n) % n)];
+    const double o1 = g.offsets[(size_t) ((((i + 1) % n) + n) % n)];
+    const double cells = f < 1e-9 ? o0 : o0 + (o1 - o0) * f;
+    return amount * cells / g.grid;
 }
 
 void SyncEngine::runSegment (int start, int end, double ppqAtStart, double ppqPerSample)
@@ -281,6 +304,18 @@ void SyncEngine::runSegment (int start, int end, double ppqAtStart, double ppqPe
     // Steps are visited in order from the last one handled. With swing a step's clock can
     // fall after the step's grid position, so it can't be skipped just because the block
     // starts past its grid position.
+    if (cfg.stepsPerBeat != stepsPerBeatSeen)
+    {
+        // Clock Resolution changed while playing: the old step numbers mean other song
+        // positions now. Carry on from the next step at the current position.
+        stepsPerBeatSeen = cfg.stepsPerBeat;
+        if (pendingStart)
+            startAt (start, ppqAtStart);
+        else
+            lastStep = (int64_t) std::ceil (ppqAtStart * cfg.stepsPerBeat - 1e-6) - 1;
+    }
+
+    const double stepLen = 1.0 / cfg.stepsPerBeat;
     int64_t k = lastStep + 1;
     for (;; ++k)
     {
@@ -288,6 +323,11 @@ void SyncEngine::runSegment (int start, int end, double ppqAtStart, double ppqPe
         int off = start + (int) std::floor ((stepPpq - ppqAtStart) / ppqPerSample + 1e-9);
         if (off >= end)
             break;
+        if (! pendingStart && stepPpq < ppqAtStart - stepLen)
+        {
+            lastStep = k;       // long overdue (never normally): skip rather than burst
+            continue;
+        }
         off = std::max (off, start);
         onStep (k, off);
     }
@@ -402,11 +442,19 @@ void SyncEngine::runRhythm (int start, int end, double ppqAtStart, double ppqPer
     if (pat == nullptr)
         return;
 
+    // The rhythm, its phase or the pattern changed: cell numbers depend on all of them,
+    // so renumber from the current song position (no silence, no burst).
+    if (currentRhythmKey() != rhythmKeySeen)
+    {
+        rhythmKeySeen = currentRhythmKey();
+        lastRhythmCell = firstRhythmCellAt (ppqAtStart) - 1;
+    }
+
     // Swing moves a hit only where the rhythm's grid lines up with the swung note value.
     const double unit = cfg.swingOn == SwingUnit::Sixteenth ? 0.25 : 0.5;
     const double unitCells = unit * pat->grid;
     const bool swing = swingActive() && unitCells >= 1.0 - 1e-9 && std::abs (unitCells - std::round (unitCells)) < 1e-9;
-    auto warp = [&] (double ppq) { return swing ? swingPpq (ppq) : ppq; };
+    auto warp = [&] (double ppq) { return (swing ? swingPpq (ppq) : ppq) + grooveOffset (ppq); };
 
     const int minSpacing = std::max (2, ms (cfg.chaseIntervalMs));
     for (int64_t r = lastRhythmCell + 1;; ++r)
@@ -418,6 +466,8 @@ void SyncEngine::runRhythm (int start, int end, double ppqAtStart, double ppqPer
             break;
         off = std::max (off, start);
         lastRhythmCell = r;
+        if (sp < ppqAtStart - c.lengthPpq - 1e-9)
+            continue;           // long overdue: skip rather than burst
         if (running && c.ppq >= runStartPpq - 1e-9)
             rhythmIndexShown = c.index;
 

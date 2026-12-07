@@ -16,6 +16,14 @@ juce::StringArray ModSyncProcessor::rhythmChoices()
     return names;
 }
 
+juce::StringArray ModSyncProcessor::grooveChoices()
+{
+    juce::StringArray names { "None" };
+    for (const auto& g : grooveLibrary())
+        names.add (juce::String (g.name));
+    return names;
+}
+
 namespace
 {
     using APF = juce::AudioParameterFloat;
@@ -78,6 +86,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout ModSyncProcessor::createLayo
            juce::AudioParameterFloatAttributes().withStringFromValueFunction (
                [] (float v, int) { return v <= 50.05f ? juce::String ("straight") : juce::String (v, 1) + " %"; })));
     l.add (std::make_unique<juce::AudioParameterChoice> (id ("swingOn"), "Swing On", juce::StringArray { "1/16", "1/8" }, 0));
+    l.add (std::make_unique<juce::AudioParameterChoice> (id ("groove"), "Groove", grooveChoices(), 0));
+    l.add (std::make_unique<APF> (id ("grooveAmount"), "Groove Amount", range (0.0f, 150.0f, 1.0f), 100.0f,
+           juce::AudioParameterFloatAttributes().withStringFromValueFunction (
+               [] (float v, int) { return juce::String (juce::roundToInt (v)) + " %"; })));
     l.add (std::make_unique<juce::AudioParameterChoice> (id ("rhythm"), "Rhythm", rhythmChoices(), 0));
     l.add (std::make_unique<juce::AudioParameterChoice> (id ("rhythmPhase"), "Rhythm Phase",
            juce::StringArray { "Restart each pattern", "Free-running" }, 0));
@@ -170,6 +182,8 @@ Settings ModSyncProcessor::readSettings() const
                 s.patternSteps = juce::jlimit (1, 1024, (int) std::round (steps));
         }
     }
+    s.groove            = juce::jlimit (0, (int) grooveLibrary().size(), (int) v ("groove"));
+    s.grooveAmount      = v ("grooveAmount") / 100.0;
     s.rhythm            = juce::jlimit (0, (int) rhythmLibrary().size(), (int) v ("rhythm"));
     s.rhythmPhase       = (int) v ("rhythmPhase") == 0 ? RhythmPhase::RestartEachPattern : RhythmPhase::Free;
     {

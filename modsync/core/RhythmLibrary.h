@@ -28,6 +28,22 @@ struct RhythmPattern
 // rhythmLibrary()[i - 1].
 const std::vector<RhythmPattern>& rhythmLibrary();
 
+// A groove template: a timing feel for the clock. Each position of a short cycle (on a
+// grid of `grid` positions per beat, counted from bar 1) is moved by `offsets[i]` cells
+// (+ = later). Steps between grid positions move by the interpolated amount, so the
+// template works at any Clock Resolution. Position 0 of every cycle stays put.
+struct GrooveTemplate
+{
+    std::string name;
+    int         grid = 4;
+    std::vector<double> offsets;
+    std::string meter;      // the time signature it is meant for
+    std::string feel;       // one line for the manual / tooltip
+};
+
+// Index 0 of the Groove parameter is "None"; index i > 0 is grooveLibrary()[i - 1].
+const std::vector<GrooveTemplate>& grooveLibrary();
+
 // A Euclidean rhythm: k hits spread as evenly as possible over n cells, starting on a hit.
 std::string euclid (int k, int n);
 

@@ -1140,6 +1140,206 @@ static void testRhythmOutput()
     std::printf ("  library: %zu patterns\n", rhythmLibrary().size());
 }
 
+// Changing the rhythm, its phase or the clock resolution while playing picks up at the
+// current song position: no silence, no burst of "missed" hits or clocks.
+static void testChangesWhilePlaying()
+{
+    section ("rhythm and resolution changes while playing");
+    const double tol = 1.5 / 24000.0;
+    auto minGapMs = [] (const std::vector<long long>& e, double sr)
+    {
+        long long g = 1LL << 40;
+        for (size_t i = 1; i < e.size(); ++i) g = std::min (g, e[i] - e[i - 1]);
+        return g * 1000.0 / sr;
+    };
+    {
+        Harness h;
+        h.s.rhythm = rhythmIndex ("16ths");
+        h.init();
+        h.runSamples (4800);
+        h.play (0.0);
+        h.runSamples ((long long) (h.sps() * 16 * 2));                 // 2 bars of 16ths
+        h.s.rhythm = rhythmIndex ("Quarters");
+        h.eng.setSettings (h.s);
+        h.runSamples ((long long) (h.sps() * 16 * 2));                 // 2 bars of quarters
+        h.s.rhythm = rhythmIndex ("16ths");
+        h.eng.setSettings (h.s);
+        h.runSamples ((long long) (h.sps() * 16 * 2 - 10));            // 2 bars of 16ths again
+        h.stopAndFlush();
+        std::vector<double> quarters;
+        for (double p : h.rhythmPpqs()) if (p >= 8.5 && p < 16.0 - 0.01) quarters.push_back (p);
+        CHECK (sameHits (quarters, { 9, 10, 11, 12, 13, 14, 15 }, tol, "quarters after a switch"), "quarters after switching from 16ths");
+        std::vector<double> back;
+        for (double p : h.rhythmPpqs()) if (p >= 16.5 - 0.01) back.push_back (p);
+        CHECK (back.size() == 30, "16ths after switching back: %zu hits (want 30), first %.3f last %.3f", back.size(),
+               back.empty() ? -1.0 : back.front(), back.empty() ? -1.0 : back.back());
+        const double g = minGapMs (h.rhythmEdges, h.sr);
+        std::printf ("  16ths -> quarters -> 16ths: %zu hits, closest %.1f ms\n", h.rhythmEdges.size(), g);
+        CHECK (g > 100.0, "burst of rhythm hits after a switch (closest %.1f ms)", g);
+    }
+    {
+        Harness h;
+        h.s.rhythm = rhythmIndex ("Phase 13");
+        h.init();
+        h.runSamples (4800);
+        h.play (0.0);
+        h.runSamples ((long long) (h.sps() * 20));
+        h.s.rhythmPhase = RhythmPhase::Free;
+        h.eng.setSettings (h.s);
+        h.runSamples ((long long) (h.sps() * 20));
+        h.stopAndFlush();
+        CHECK (minGapMs (h.rhythmEdges, h.sr) > 100.0, "burst after a Rhythm Phase change");
+    }
+    {
+        Harness h;
+        h.init();
+        h.runSamples (4800);
+        h.play (0.0);
+        h.runSamples ((long long) (h.sps() * 16));                     // 1 bar at 1/16
+        h.s.stepsPerBeat = 2;                                          // -> 1/8
+        h.eng.setSettings (h.s);
+        h.runSamples ((long long) (h.sps() * 8));                      // 1 bar of 8ths (sps() is now an 8th)
+        h.s.stepsPerBeat = 4;                                          // -> 1/16 again
+        h.eng.setSettings (h.s);
+        h.runSamples ((long long) (h.sps() * 16 - 10));
+        h.stopAndFlush();
+        const double g = minGapMs (h.clockEdges, h.sr);
+        std::printf ("  1/16 -> 1/8 -> 1/16: %zu clocks, closest %.1f ms\n", h.clockEdges.size(), g);
+        std::vector<double> got, want;
+        for (auto e : h.clockEdges)
+            got.push_back (((double) e - h.eng.latencySamples() - h.tauAtPlay) * h.bpm / 60.0 / h.sr);
+        for (int i = 0; i < 16; ++i) want.push_back (i * 0.25);
+        for (int i = 0; i < 8; ++i)  want.push_back (4.0 + i * 0.5);
+        for (int i = 0; i < 16; ++i) want.push_back (8.0 + i * 0.25);
+        CHECK (sameHits (got, want, tol, "clocks across resolution changes"), "clocks across resolution changes");
+        CHECK (g > 100.0, "burst of clocks after a resolution change (closest %.1f ms)", g);
+    }
+}
+
+static int grooveIndex (const char* name)
+{
+    const auto& lib = grooveLibrary();
+    for (size_t i = 0; i < lib.size(); ++i)
+        if (lib[i].name == name)
+            return (int) i + 1;
+    std::printf ("  no groove called %s\n", name);
+    return 0;
+}
+
+static void testGrooveTemplates()
+{
+    section ("groove templates on the clock");
+    const double tol = 1.5 / 24000.0;
+    auto clockPpqs = [] (const Harness& h)
+    {
+        std::vector<double> v;
+        for (auto e : h.clockEdges)
+            v.push_back (h.ppqAtPlay + ((double) e - h.eng.latencySamples() - h.tauAtPlay) * h.bpm / 60.0 / h.sr);
+        return v;
+    };
+
+    // Samba at 100 % and 50 %: each 16th moves by its offset; every beat stays put.
+    for (double amount : { 1.0, 0.5 })
+    {
+        Harness h;
+        h.s.groove = grooveIndex ("Samba");
+        h.s.grooveAmount = amount;
+        h.init();
+        h.runSamples (4800);
+        h.play (0.0);
+        h.runSamples ((long long) (h.sps() * 32 - 10));
+        h.stopAndFlush();
+        const double off[] = { 0.0, 0.10, 0.06, -0.10 };
+        std::vector<double> want;
+        for (int k = 0; k < 32; ++k) want.push_back (k * 0.25 + amount * off[k % 4] * 0.25);
+        CHECK (sameHits (clockPpqs (h), want, tol, "samba"), "samba clocks at amount %.1f", amount);
+        CHECK (h.rig.clocks.size() == 32, "samba: the 568 got %zu clocks", h.rig.clocks.size());
+        int wrong = 0;
+        for (size_t i = 0; i < h.rig.clocks.size(); ++i) if (h.rig.clocks[i].index != (int) (i % 16)) ++wrong;
+        CHECK (wrong == 0, "samba: %d steps out of order", wrong);
+    }
+
+    // Viennese waltz: quarter clock in 3/4 (3-step pattern), beat 2 early and beat 3 late.
+    {
+        Harness h;
+        h.s.stepsPerBeat = 1;
+        h.s.patternSteps = 3;
+        h.s.groove = grooveIndex ("Viennese waltz");
+        h.init();
+        h.runSamples (4800);
+        h.play (0.0);
+        h.runSamples ((long long) (h.sps() * 6 - 10));
+        h.stopAndFlush();
+        CHECK (sameHits (clockPpqs (h), { 0.0, 0.90, 2.04, 3.0, 3.90, 5.04 }, tol, "viennese waltz"), "waltz clocks");
+    }
+
+    // Between grid positions the offset is interpolated: Notes inegales (8th grid) on a 1/16 clock.
+    {
+        Harness h;
+        h.s.groove = grooveIndex ("Notes inegales");
+        h.init();
+        h.runSamples (4800);
+        h.play (0.0);
+        h.runSamples ((long long) (h.sps() * 8 - 10));
+        h.stopAndFlush();
+        std::vector<double> want;
+        for (int k = 0; k < 8; ++k)
+        {
+            const double x = k * 0.5, f = x - std::floor (x);      // position on the 8th grid
+            const int i = (int) std::floor (x);
+            const double o0 = i % 2 ? 0.16 : 0.0, o1 = (i + 1) % 2 ? 0.16 : 0.0;
+            want.push_back (k * 0.25 + (o0 + (o1 - o0) * f) * 0.5);
+        }
+        CHECK (sameHits (clockPpqs (h), want, tol, "inegales on 16ths"), "interpolated groove");
+    }
+
+    // The Rhythm output follows the groove; a chased start lands on the grooved step;
+    // groove on top of heavy swing keeps every clock in order and over 10 ms apart.
+    {
+        Harness h;
+        h.s.groove = grooveIndex ("MPC funk");
+        h.s.rhythm = rhythmIndex ("16ths");
+        h.init();
+        h.runSamples (4800);
+        h.play (0.0);
+        h.runSamples ((long long) (h.sps() * 16 - 10));
+        h.stopAndFlush();
+        CHECK (h.clockEdges.size() == 16 && h.clockEdges == h.rhythmEdges, "rhythm doesn't follow the groove");
+    }
+    {
+        Harness h;
+        h.s.groove = grooveIndex ("Samba");
+        h.init();
+        h.runSamples (4800);
+        h.play (1.30);                                   // after step 5's grid position
+        h.runSamples ((long long) (h.sps() * 8));
+        h.stopAndFlush();
+        bool found = false;
+        for (const auto& c : h.rig.clocks)
+            if (std::abs (c.hw - h.expectedHwAt (1.5 + 0.06 * 0.25)) <= 1) { found = true; CHECK (c.index == 6, "played %d", c.index); }
+        CHECK (found, "no clock on grooved step 6 after a chased start");
+    }
+    {
+        Harness h;
+        h.s.groove = grooveIndex ("MPC funk");
+        h.s.grooveAmount = 1.5;
+        h.s.swingPercent = 75.0;
+        h.bpm = 140.0;
+        h.init();
+        h.runSamples (4800);
+        h.play (0.0);
+        h.runSamples ((long long) (h.sps() * 32));
+        h.stopAndFlush();
+        long long g = 1LL << 40;
+        for (size_t i = 1; i < h.clockEdges.size(); ++i) g = std::min (g, h.clockEdges[i] - h.clockEdges[i - 1]);
+        std::printf ("  MPC funk 150 %% + 75 %% swing at 140 bpm: closest clocks %.1f ms\n", g * 1000.0 / h.sr);
+        CHECK (h.clockEdges.size() >= 32 && g > (long long) (0.010 * h.sr), "clocks %lld samples apart", g);
+    }
+    for (const auto& g : grooveLibrary())
+        CHECK (! g.offsets.empty() && g.offsets[0] == 0.0 && g.grid >= 1, "groove %s must keep position 0", g.name.c_str());
+    std::printf ("  library: %zu grooves\n", grooveLibrary().size());
+}
+
 int main()
 {
     testOnsetDetector();
@@ -1159,6 +1359,8 @@ int main()
     testJitterFreeWithOddBlocksAndTempoChange();
     testLanes();
     testRhythmOutput();
+    testChangesWhilePlaying();
+    testGrooveTemplates();
     testMidiLatencyMeter();
 
     std::printf ("\n%d checks, %d failed\n", checks, failures);

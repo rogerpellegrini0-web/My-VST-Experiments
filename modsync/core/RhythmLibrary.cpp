@@ -116,4 +116,46 @@ const std::vector<RhythmPattern>& rhythmLibrary()
     return lib;
 }
 
+const std::vector<GrooveTemplate>& grooveLibrary()
+{
+    // Offsets are in cells of the template's grid (+ = late). They approximate how these
+    // styles are usually described, not measured standards: the Amount knob scales them.
+    static const std::vector<GrooveTemplate> lib = []
+    {
+        std::vector<GrooveTemplate> v;
+        auto add = [&v] (const char* name, int grid, std::vector<double> o, const char* meter, const char* feel)
+        {
+            v.push_back ({ name, grid, std::move (o), meter, feel });
+        };
+        std::vector<double> mpc (16, 0.0);
+        for (int i = 1; i < 16; i += 2) mpc[(size_t) i] = 0.12;     // 56 % swing on the 16ths
+        mpc[4] = mpc[12] = 0.05;                                     // backbeats laid back
+
+        add ("Samba",                      4, { 0.0, 0.10, 0.06, -0.10 }, "2/4, 4/4",
+             "uneven 16ths: the 2nd and 3rd late, the 4th early");
+        add ("Bossa nova lilt",            4, { 0.0, 0.06, 0.03, -0.05 }, "4/4",
+             "a lighter samba feel");
+        add ("Viennese waltz",             1, { 0.0, -0.10, 0.04 },       "3/4",
+             "beat 2 early, beat 3 slightly late");
+        add ("Habanera / tango lilt",      2, { 0.0, 0.12, 0.04, 0.0 },   "2/4, 4/4",
+             "the first 8th of each half bar stretched");
+        add ("Notes inegales",             2, { 0.0, 0.16 },              "any (8ths)",
+             "Baroque long-short 8ths (minuet, sarabande, gavotte)");
+        add ("Notes inegales, light",      2, { 0.0, 0.08 },              "any (8ths)",
+             "a gentle long-short");
+        add ("MPC funk",                   4, mpc,                         "4/4",
+             "light 16th swing with beats 2 and 4 laid back");
+        add ("Laid-back backbeat",         1, { 0.0, 0.04, 0.0, 0.04 },   "4/4",
+             "beats 2 and 4 a little behind");
+        add ("Pushed offbeats",            2, { 0.0, -0.06 },             "any (8ths)",
+             "the off-beat 8ths anticipated");
+        add ("Compound lilt (6/8)",        2, { 0.0, 0.12, 0.05 },        "6/8",
+             "siciliana / jig / tarantella: long-short-short in each group of three 8ths");
+        add ("Triplet lilt (12/8 on 1/8 T)", 3, { 0.0, 0.10, 0.04 },      "4/4 with a 1/8 T clock",
+             "the same lilt on triplet 8ths");
+        return v;
+    }();
+    return lib;
+}
+
 } // namespace modsync

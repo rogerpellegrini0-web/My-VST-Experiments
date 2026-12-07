@@ -96,6 +96,11 @@ struct Settings
     SwingUnit swingOn        = SwingUnit::Sixteenth;
     bool   resyncEachPattern = false;   // send a reset before every pattern start too
 
+    // Groove template (timing feel): 0 = none, i > 0 = grooveLibrary()[i - 1]. Applied on
+    // top of swing; Amount scales its offsets (0 = straight, 1 = as written, up to 1.5).
+    int    groove            = 0;
+    double grooveAmount      = 1.0;
+
     // Rhythm output: 0 = off (a copy of the clock, chase clocks included), i > 0 = pattern
     // rhythmLibrary()[i - 1]. Hits follow the clock's timing; ratchets never come closer
     // together than chaseIntervalMs (the 568's minimum clock spacing).
@@ -162,6 +167,8 @@ public:
     double stepPpq (int64_t k) const noexcept;
     // Swing applied to any song position (identity when swing is off).
     double swingPpq (double ppq) const noexcept;
+    // How far the groove template moves a song position, in beats (+ = later).
+    double grooveOffset (double ppq) const noexcept;
     bool   swingActive() const noexcept;
     int     droppedEvents() const noexcept { return dropped; }
 
@@ -244,6 +251,19 @@ private:
     int64_t  lastRhythmCell = -1;
     double   runStartPpq = 0.0;     // rhythm hits are sent from here on
     int      rhythmIndexShown = -1;
+
+    // What the step and rhythm-cell numbering was computed with. Changing the clock
+    // resolution or the rhythm while playing renumbers from the current song position.
+    int      stepsPerBeatSeen = 0;
+    struct RhythmKey
+    {
+        int rhythm = -1, phase = -1, patternSteps = -1, stepsPerBeat = -1;
+        bool operator!= (const RhythmKey& o) const
+        { return rhythm != o.rhythm || phase != o.phase || patternSteps != o.patternSteps || stepsPerBeat != o.stepsPerBeat; }
+    };
+    RhythmKey rhythmKeySeen;
+    RhythmKey currentRhythmKey() const
+    { return { cfg.rhythm, (int) cfg.rhythmPhase, cfg.patternSteps, cfg.stepsPerBeat }; }
 
     // lanes
     std::array<int, kNumLanes> held {};
