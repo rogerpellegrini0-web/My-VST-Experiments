@@ -187,7 +187,7 @@ footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 3
 
 <nav class="toc" aria-label="Contents">
   <div class="brand" style="line-height:1.1"><span style="color:var(--ink);font-size:13px;letter-spacing:.06em">ROBOTMAKERS</span><br>MODSYNC</div>
-  <div class="sub">User manual · v2.7</div>
+  <div class="sub">User manual · v2.7.1</div>
   <ol>
     <li><a href="#overview">1 · Overview</a></li>
     <li><a href="#need">2 · What you need</a></li>
@@ -333,15 +333,15 @@ footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 3
      <b>AC-coupled (pulses only)</b> (the default), give ModSync its own line outputs, and make sure nothing in Console changes those signals.</p>
 
   <h3 id="apollo-outs">3.1 Output allocation</h3>
-  <p>ModSync has nine mono outputs. Assign them to your spare Apollo line outputs in this order of importance, and write your choices in the last column:</p>
+  <p>ModSync has nine mono outputs. They are listed in order of importance. The last column shows the Apollo line outputs this rig uses (Clock 6, Rhythm 7, Reset 8):</p>
   <div class="table-wrap"><table>
     <tr><th>ModSync output</th><th>Goes to</th><th>Need</th><th>Signal</th><th>Your Apollo output</th></tr>
-    <tr><td><span class="dot" style="background:var(--clock)"></span><b>1 · Clock</b></td><td>Active Multiples mult 1 → 568 CLOCK IN + loopback to a line input</td><td>Essential</td><td>5 ms pulse per step</td><td class="fill">Line Out ___</td></tr>
-    <tr><td><span class="dot" style="background:var(--reset)"></span><b>2 · Reset</b></td><td>Active Multiples mult 2 → 568 RESET ALL + Q960 stage 9 (Stop) trigger</td><td>Essential</td><td>short pulse before the first clock</td><td class="fill">Line Out ___</td></tr>
-    <tr><td><span class="dot" style="background:var(--gate)"></span>3 · Run</td><td>Optional: a start trigger (e.g. to fire an envelope or reset another sequencer when you press Play)</td><td>Optional</td><td>5 ms pulse at start (AC outputs)</td><td class="fill">Line Out ___</td></tr>
-    <tr><td><span class="dot" style="background:var(--clock)"></span>4 · Bar</td><td>Optional: a pulse at each pattern start (other sequencers, envelope accents)</td><td>Optional</td><td>5 ms pulse</td><td class="fill">Line Out ___</td></tr>
-    <tr><td><span class="dot" style="background:var(--gate)"></span>5–8 · Lane 1–4</td><td>Optional: triggers played from Cubase MIDI channels 1–4 (<a href="#use-lanes">§7.2</a>)</td><td>Optional</td><td>5 ms trigger per note (AC outputs)</td><td class="fill">Line Out ___</td></tr>
-    <tr><td><span class="dot" style="background:var(--rhythm)"></span><b>9 · Rhythm</b></td><td>568 <b>SHIFT IN 3</b>: steps Row C (voice 2) with a rhythm pattern, or with a copy of the clock (<a href="#use-rhythm">§7.6</a>)</td><td>Recommended</td><td>5 ms pulse per hit</td><td class="fill">Line Out ___</td></tr>
+    <tr><td><span class="dot" style="background:var(--clock)"></span><b>1 · Clock</b></td><td>Active Multiples mult 1 → 568 SHIFT IN 1 + loopback to a line input</td><td>Essential</td><td>5 ms pulse per step</td><td class="fill">Line Out 6</td></tr>
+    <tr><td><span class="dot" style="background:var(--reset)"></span><b>2 · Reset</b></td><td>Active Multiples mult 2 → 568 RESET ALL + Q960 stage 9 (Stop) trigger</td><td>Essential</td><td>short pulse before the first clock</td><td class="fill">Line Out 8</td></tr>
+    <tr><td><span class="dot" style="background:var(--gate)"></span>3 · Run</td><td>Optional: a start trigger (e.g. to fire an envelope or reset another sequencer when you press Play)</td><td>Optional</td><td>5 ms pulse at start (AC outputs)</td><td class="fill">not used</td></tr>
+    <tr><td><span class="dot" style="background:var(--clock)"></span>4 · Bar</td><td>Optional: a pulse at each pattern start (other sequencers, envelope accents)</td><td>Optional</td><td>5 ms pulse</td><td class="fill">not used</td></tr>
+    <tr><td><span class="dot" style="background:var(--gate)"></span>5–8 · Lane 1–4</td><td>Optional: triggers played from Cubase MIDI channels 1–4 (<a href="#use-lanes">§7.2</a>)</td><td>Optional</td><td>5 ms trigger per note (AC outputs)</td><td class="fill">not used</td></tr>
+    <tr><td><span class="dot" style="background:var(--rhythm)"></span><b>9 · Rhythm</b></td><td>568 <b>SHIFT IN 3</b>: steps Row C (voice 2) with a rhythm pattern, or with a copy of the clock (<a href="#use-rhythm">§7.6</a>)</td><td>Recommended</td><td>5 ms pulse per hit</td><td class="fill">Line Out 7</td></tr>
   </table></div>
   <div class="tip"><b>Using your extra outputs</b> Clock and Reset are all the 568/Q960 rig needs. Use the extra
     outputs for the Bar pulse, the Run start trigger and the MIDI lanes. Through AC-coupled outputs the lanes are triggers,
@@ -466,9 +466,9 @@ footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 3
       <rect class="box" x="20" y="30" width="180" height="560" rx="12"/>
       <text class="t-title" x="36" y="56">UAD Apollo</text>
       <text class="t-small t-acc" x="36" y="84">LINE OUT</text>
-      <text class="t-small" x="36" y="114">Clock</text>   <circle class="jack" cx="186" cy="110" r="7"/>
-      <text class="t-small" x="36" y="164">Rhythm</text>  <circle class="jack" cx="186" cy="160" r="7"/>
-      <text class="t-small" x="36" y="214">Reset</text>   <circle class="jack" cx="186" cy="210" r="7"/>
+      <text class="t-small" x="36" y="114">Clock (out 6)</text>   <circle class="jack" cx="186" cy="110" r="7"/>
+      <text class="t-small" x="36" y="164">Rhythm (out 7)</text>  <circle class="jack" cx="186" cy="160" r="7"/>
+      <text class="t-small" x="36" y="214">Reset (out 8)</text>   <circle class="jack" cx="186" cy="210" r="7"/>
       <text class="t-small t-muted" x="36" y="249">Run (opt.)</text> <circle class="jack" cx="186" cy="245" r="7"/>
       <text class="t-small t-muted" x="36" y="279">Bar (opt.)</text> <circle class="jack" cx="186" cy="275" r="7"/>
       <text class="t-small t-acc" x="36" y="306">LINE IN</text>
@@ -912,9 +912,9 @@ footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 3
 
       <rect class="box" x="660" y="40" width="260" height="130" rx="10"/>
       <text class="t-title" x="680" y="66">Output buses (mono)</text>
-      <text class="t-small" x="680" y="92">"MS Clock" → Apollo Line Out ___</text>
-      <text class="t-small" x="680" y="114">"MS Reset" → Apollo Line Out ___</text>
-      <text class="t-small" x="680" y="136">… one bus per used output</text>
+      <text class="t-small" x="680" y="92">"MS Clock" → Apollo Line Out 6</text>
+      <text class="t-small" x="680" y="114">"MS Rhythm" → Apollo Line Out 7</text>
+      <text class="t-small" x="680" y="136">"MS Reset" → Apollo Line Out 8</text>
       <text class="t-tiny t-muted" x="680" y="158">fader 0 dB · no inserts · not in the main mix</text>
       <path class="cable c-clock" d="M580,140 H656" marker-end="url(#ahc)"/>
 
@@ -953,7 +953,7 @@ footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 3
       <ul>
         <li>The <b>instrument track's</b> own output (that is, Clock) → <b>MS Clock</b>.</li>
         <li>The <b>"ModSync – Reset"</b> channel's output → <b>MS Reset</b>, and <b>"ModSync – Rhythm"</b> → <b>MS Rhythm</b> (a third mono
-            output bus on the Apollo line output patched to 568 SHIFT IN 3). Do the same for any other activated outputs.</li>
+            output bus, on Apollo Line Out 7, patched to 568 SHIFT IN 3). Do the same for any other activated outputs.</li>
         <li>Leave all their faders at 0 dB, with no inserts.</li>
       </ul></li>
     <li><b>If Reset isn't offered.</b> If the Activate Outputs menu doesn't list Reset, try loading ModSync as a <b>rack instrument</b>
@@ -1419,8 +1419,8 @@ footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 3
   </figure>
   <h4>Setting it up</h4>
   <ol class="steps">
-    <li><b>Cubase:</b> activate ModSync's <b>Rhythm</b> output and route its channel to the "MS Rhythm" bus, on a third Apollo line output (§5 steps 4–5).</li>
-    <li><b>Patch</b> that line output to <b>568 SHIFT IN 3</b>, with a TRS→TS cable as for the clock. It drives one input, so it doesn't
+    <li><b>Cubase:</b> activate ModSync's <b>Rhythm</b> output and route its channel to the "MS Rhythm" bus, on Apollo <b>Line Out 7</b> (§5 steps 4–5).</li>
+    <li><b>Patch</b> Line Out 7 to <b>568 SHIFT IN 3</b>, with a TRS→TS cable as for the clock. It drives one input, so it doesn't
         need the Active Multiples.</li>
     <li><b>Switch on all 32 steps of Row C.</b> Every Rhythm pulse then plays voice 2, whichever step the row is on. The home step (§4.3)
         doesn't matter for this row.</li>
@@ -1704,7 +1704,7 @@ Extra 511AC delay              = max(0, Target Pitch Margin − worst margin)</d
   </ul>
 </section>
 
-<footer>Robotmakers ModSync user manual · v2.7 · Built for a Moon Modular / Synthesizers.com rig with Cubase and an original silver UAD Apollo.</footer>
+<footer>Robotmakers ModSync user manual · v2.7.1 · Built for a Moon Modular / Synthesizers.com rig with Cubase and an original silver UAD Apollo.</footer>
 </div>
 </main>
 </div>
