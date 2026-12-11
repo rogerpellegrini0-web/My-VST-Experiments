@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(Filament VERSION 0.9.0 LANGUAGES C CXX)
+project(Filament VERSION 0.10.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -18,6 +18,7 @@ set(FILAMENT_JUCE_PATH "" CACHE PATH "Optional path to a local JUCE checkout (ot
 add_library(filament_dsp STATIC
     dsp/Voice.cpp
     dsp/Engine.cpp
+    dsp/ExciterSamples.cpp
     dsp/Sympathetic.cpp
     dsp/SympatheticEffect.cpp)
 target_include_directories(filament_dsp PUBLIC dsp)

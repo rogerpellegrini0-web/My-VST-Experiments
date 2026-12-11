@@ -73,6 +73,11 @@ public:
 
     int activeVoiceCount() const noexcept;
 
+    // The loaded user sample for the sampled exciter (mono, at the engine's sample rate).
+    // The data is owned by the caller and must stay valid until replaced; pass nullptr to clear.
+    void setUserSample (const float* data, int length) noexcept { samples.setUser (data, length); }
+    const ExciterSampleLibrary& sampleLibrary() const noexcept { return samples; }
+
 private:
     double fs = 48000.0;
     Params params;
@@ -96,6 +101,7 @@ private:
     float strangeFor (int note) const noexcept;
     uint64_t stamp = 0;
 
+    ExciterSampleLibrary samples;
     std::vector<float> mono, symL, symR;
     SympatheticStrings sympathetic;
     BodyResonator body;

@@ -50,6 +50,10 @@ namespace
         {   0.40f,  1.23f,   0.38f,   0.83f,    4.28f },   // Lips
         {   0.26f,  0.24f,   0.16f,   0.25f,    0.25f },   // Jet
     };
+
+    // sampled exciter injection, relative to the pick burst / the exciter's drive
+    constexpr float kSamplePluckGain = 1.0f;
+    constexpr float kSampleDriveGain[kNumExciters] = { 0.0f, 9.0f, 4.0f, 4.0f, 4.0f };   // Pluck uses kSamplePluckGain
 }
 
 void Voice::prepare (double sampleRate, uint32_t noiseSeed)
@@ -126,6 +130,42 @@ void Voice::start (int newNote, float vel, const Params& p)
 
     if (exciter == Exciter::Pluck)
         buildPluckExcitation (vel, p);
+    startSample (p);
+}
+
+void Voice::startSample (const Params& p)
+{
+    smpId = (ExSample) std::min (kNumExSamples - 1, std::max (0, p.exSample));
+    smpOn = smpId != ExSample::Off && library != nullptr && p.exSampleLevel > 0.0f;
+    if (! smpOn) return;
+    smp = library->get (smpId);
+    smpPos   = 0.0f;
+    smpRate  = std::exp2 (clampf (p.exSamplePitch, -24.0f, 24.0f) / 12.0f);
+    smpLevel = clampf (p.exSampleLevel, 0.0f, 1.0f);
+    // Length: playback time in seconds, expressed in source samples; fade the last 20 %
+    smpEnd       = std::max (4.0f, clampf (p.exSampleLength, 0.005f, 10.0f) * (float) fs * smpRate);
+    smpFadeStart = smpEnd * 0.8f;
+    // harder notes are brighter
+    const float sens = clampf (p.velocitySens, 0.0f, 1.0f);
+    const float fc = std::min (0.45f * (float) fs, 18000.0f * std::exp2 (-(1.0f - clampf (velocity, 0.0f, 1.0f)) * 5.0f * sens));
+    smpLp.p = std::exp (-kTwoPi * fc / (float) fs);
+    smpLp.reset();
+}
+
+float Voice::sampleTick() noexcept
+{
+    if (! smpOn) return 0.0f;
+    const float last = (float) (smp.length - 1);
+    if (! smp.valid() || smpPos >= std::min (smpEnd, last)) { smpOn = false; return 0.0f; }
+    const int   i  = (int) smpPos;
+    const float fr = smpPos - (float) i;
+    float v = smp.data[i] + fr * (smp.data[std::min (i + 1, smp.length - 1)] - smp.data[i]);
+    if (smpPos > smpFadeStart && smpFadeStart < last)
+        v *= 0.5f + 0.5f * std::cos (kPi * (smpPos - smpFadeStart) / (smpEnd - smpFadeStart));
+    smpPos += smpRate;
+    // plucks: the same scale as the pick burst; sustained exciters: relative to their drive
+    const float g = exciter == Exciter::Pluck ? 0.5f * amp * kSamplePluckGain : maxDrive * kSampleDriveGain[(int) exciter];
+    return smpLp.process (v) * g * smpLevel;
 }
 
 void Voice::retrigger (float vel, const Params& p)
@@ -133,6 +173,7 @@ void Voice::retrigger (float vel, const Params& p)
     velocity = vel;
     amp  = velocityToAmp (vel, p);
     gate = true;
+    startSample (p);
     if (exciter == Exciter::Pluck)
         buildPluckExcitation (vel, p);   // re-pluck on top of the still-ringing resonator
     else
@@ -207,7 +248,9 @@ void Voice::buildPluckExcitation (float vel, const Params& p)
         peak = std::max (peak, std::fabs (y));
     }
 
-    const float scale = 0.5f * amp / peak;
+    // a sampled exciter at full level replaces the pick burst
+    const float burst = p.exSample > 0 ? 1.0f - clampf (p.exSampleLevel, 0.0f, 1.0f) : 1.0f;
+    const float scale = 0.5f * amp * burst / peak;
     for (int n = 0; n < len; ++n)
         excitation[(size_t) n] *= scale;
 
@@ -731,7 +774,7 @@ void Voice::renderSamples (float* out, int n) noexcept
         }
 
         // 2. exciter (plus the bite pulse at note start)
-        float d = excite (x);
+        float d = excite (x) + sampleTick();
         if (kickPos < kickLen)
             d += kickAmp * std::sin (kPi * (float) kickPos++ / (float) kickLen);
 
@@ -760,6 +803,7 @@ void Voice::renderSamples (float* out, int n) noexcept
 //==============================================================================
 void Voice::render (float* out, int numSamples, const Params& p, const VoiceMod& mod)
 {
+    if (smpOn && library != nullptr) smp = library->get (smpId);
     int done = 0;
     while (active && done < numSamples)
     {

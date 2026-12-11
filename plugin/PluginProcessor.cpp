@@ -40,6 +40,13 @@ juce::StringArray FilamentProcessor::exciterNames()
     return { "Pluck", "Bow", "Reed", "Lips", "Air Jet" };
 }
 
+juce::StringArray FilamentProcessor::exSampleNames()
+{
+    // order matches filament::ExSample
+    return { "Off", "Pick", "Finger", "Felt Hammer", "Wood Mallet", "Metal Tap", "Guitar Body", "Violin Body",
+             "Soundboard", "Breath Chiff", "Bow Scrape", "Tongue Slap", "User Sample" };
+}
+
 juce::StringArray FilamentProcessor::voiceModeNames()
 {
     return { "Poly 16", "Poly 32", "Poly 64", "Mono", "Legato" };
@@ -71,6 +78,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout FilamentProcessor::createLay
     l.add (std::make_unique<APF> (id ("noise"),     "Noise",     juce::NormalisableRange<float> (0, 1), 0.2f, percent()));
     l.add (std::make_unique<APF> (id ("bite"),      "Bite",      juce::NormalisableRange<float> (0, 1), 0.5f, percent()));
     l.add (std::make_unique<APF> (id ("attack"),    "Attack",    skewed (0.001f, 2.0f, 0.15f), 0.05f, seconds()));
+
+    l.add (std::make_unique<juce::AudioParameterChoice> (id ("exSample"), "Sample", exSampleNames(), 0));
+    l.add (std::make_unique<APF> (id ("exSmpLevel"),  "Sample Level",  juce::NormalisableRange<float> (0, 1), 0.7f, percent()));
+    l.add (std::make_unique<APF> (id ("exSmpPitch"),  "Sample Pitch",  juce::NormalisableRange<float> (-24, 24), 0.0f,
+                                  juce::AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int)
+                                  { return (v > 0.05f ? "+" : "") + juce::String (v, 1) + " st"; })));
+    l.add (std::make_unique<APF> (id ("exSmpLength"), "Sample Length", skewed (0.01f, 2.0f, 0.25f), 2.0f, seconds()));
 
     l.add (std::make_unique<APF> (id ("position"),  "Position",  juce::NormalisableRange<float> (0, 1), 0.5f, percent()));
     l.add (std::make_unique<APF> (id ("decay"),     "Decay",     skewed (0.1f, 30.0f, 3.0f), 4.0f, seconds()));
@@ -128,6 +142,10 @@ FilamentProcessor::FilamentProcessor()
     raw.noise     = p ("noise");
     raw.attack    = p ("attack");
     raw.bite      = p ("bite");
+    raw.exSample    = p ("exSample");
+    raw.exSmpLevel  = p ("exSmpLevel");
+    raw.exSmpPitch  = p ("exSmpPitch");
+    raw.exSmpLength = p ("exSmpLength");
     raw.decay     = p ("decay");
     raw.damping   = p ("damping");
     raw.stiffness = p ("stiffness");
@@ -204,6 +222,10 @@ void FilamentProcessor::applyPreset (int index)
     setParam ("noise",       p.noise);
     setParam ("attack",      p.attack);
     setParam ("bite",        p.bite);
+    setParam ("exSample",    (float) p.exSample);
+    setParam ("exSmpLevel",  p.exSampleLevel);
+    setParam ("exSmpPitch",  p.exSamplePitch);
+    setParam ("exSmpLength", p.exSampleLength);
     setParam ("position",    p.position);
     setParam ("decay",       p.decay);
     setParam ("damping",     p.damping);
@@ -275,6 +297,11 @@ void FilamentProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     engine.setParams (readParams());
     engine.prepare (sampleRate, samplesPerBlock);
+    engineRate = sampleRate;
+    {
+        const juce::SpinLock::ScopedLockType lock (userLock);
+        if (user != nullptr) user->resampleTo (sampleRate);   // (allocates: fine in prepareToPlay)
+    }
     scratch.setSize (1, samplesPerBlock);
     keyboardState.reset();
 }
@@ -291,6 +318,10 @@ filament::Params FilamentProcessor::readParams() const
     p.noise        = raw.noise->load();
     p.attack       = raw.attack->load();
     p.bite         = raw.bite->load();
+    p.exSample       = juce::jlimit (0, filament::kNumExSamples - 1, (int) raw.exSample->load());
+    p.exSampleLevel  = raw.exSmpLevel->load();
+    p.exSamplePitch  = raw.exSmpPitch->load();
+    p.exSampleLength = raw.exSmpLength->load();
     p.decay        = raw.decay->load();
     p.damping      = raw.damping->load();
     p.stiffness    = raw.stiffness->load();
@@ -353,6 +384,14 @@ void FilamentProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     if (scratch.getNumSamples() < n)
         scratch.setSize (1, n, false, false, true);
 
+    // the user sample: held for the whole block; if it's being replaced right now, the
+    // voices simply skip it for this block
+    const juce::SpinLock::ScopedTryLockType userLocked (userLock);
+    if (userLocked.isLocked() && user != nullptr && user->resampledRate == engineRate.load())
+        engine.setUserSample (user->resampled.data(), (int) user->resampled.size());
+    else
+        engine.setUserSample (nullptr, 0);
+
     float* left  = buffer.getWritePointer (0);
     float* right = buffer.getNumChannels() > 1 ? buffer.getWritePointer (1) : scratch.getWritePointer (0);
 
@@ -372,6 +411,93 @@ void FilamentProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
 
     if (buffer.getNumChannels() == 1)   // mono host bus: fold down
         for (int i = 0; i < n; ++i) left[i] = 0.5f * (left[i] + right[i]);
+    engine.setUserSample (nullptr, 0);  // the pointer is only valid while locked
+}
+
+//==============================================================================
+void FilamentProcessor::UserSample::resampleTo (double rate)
+{
+    if (rate == resampledRate && ! resampled.empty()) return;
+    const double ratio = sourceRate / rate;   // source samples per output sample
+    const int outLen = std::max (1, (int) ((double) source.size() / ratio));
+    resampled.assign ((size_t) outLen, 0.0f);
+    if (ratio > 1.0)
+    {
+        // downsampling: a gentle low-pass first (two one-poles at the new Nyquist * 0.8)
+        std::vector<float> filtered = source;
+        const float p = std::exp (-juce::MathConstants<float>::twoPi * (float) (0.4 * rate / sourceRate));
+        for (int pass = 0; pass < 2; ++pass)
+        {
+            float z = 0.0f;
+            for (auto& v : filtered) { z = (1.0f - p) * v + p * z; v = z; }
+        }
+        juce::LagrangeInterpolator interp;
+        interp.process (ratio, filtered.data(), resampled.data(), outLen, (int) filtered.size(), 0);
+    }
+    else
+    {
+        juce::LagrangeInterpolator interp;
+        interp.process (ratio, source.data(), resampled.data(), outLen, (int) source.size(), 0);
+    }
+    resampledRate = rate;
+}
+
+bool FilamentProcessor::installUserSample (std::unique_ptr<UserSample> fresh)
+{
+    if (fresh != nullptr)
+    {
+        auto& v = fresh->source;
+        // trim leading silence (below -50 dB of the peak), normalise
+        float peak = 0.0f;
+        for (float x : v) peak = std::max (peak, std::abs (x));
+        if (peak < 1e-6f) return false;
+        size_t start = 0;
+        while (start < v.size() && std::abs (v[start]) < peak * 0.00316f) ++start;
+        v.erase (v.begin(), v.begin() + (std::ptrdiff_t) std::min (start, v.size() > 0 ? v.size() - 1 : 0));
+        v.resize (std::min (v.size(), (size_t) (kMaxUserSeconds * fresh->sourceRate)));
+        for (auto& x : v) x /= peak;
+        // a few ms fade-out so a cut-off sample doesn't click
+        const int fade = std::min ((int) v.size(), (int) (0.005 * fresh->sourceRate));
+        for (int i = 0; i < fade; ++i) v[v.size() - 1 - (size_t) i] *= (float) i / (float) fade;
+        fresh->resampleTo (engineRate.load());
+    }
+    {
+        const juce::SpinLock::ScopedLockType lock (userLock);
+        if (fresh != nullptr && fresh->resampledRate != engineRate.load())   // the rate changed meanwhile
+            fresh->resampleTo (engineRate.load());
+        std::swap (user, fresh);
+    }
+    return true;   // the old sample (now in `fresh`) is freed here, outside the lock
+}
+
+bool FilamentProcessor::loadUserSample (const juce::File& file, juce::String& error)
+{
+    juce::AudioFormatManager formats;
+    formats.registerBasicFormats();
+    std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (file));
+    if (reader == nullptr) { error = "Can't read " + file.getFileName() + " (use WAV, AIFF or FLAC)"; return false; }
+
+    auto fresh = std::make_unique<UserSample>();
+    fresh->name = file.getFileNameWithoutExtension();
+    fresh->sourceRate = reader->sampleRate > 0 ? reader->sampleRate : 44100.0;
+    // read a little more than the maximum: leading silence is trimmed afterwards
+    const int len = (int) std::min<juce::int64> (reader->lengthInSamples, (juce::int64) ((kMaxUserSeconds + 2.0) * fresh->sourceRate));
+    if (len <= 0) { error = file.getFileName() + " is empty"; return false; }
+    juce::AudioBuffer<float> buf ((int) std::max (1u, reader->numChannels), len);
+    reader->read (&buf, 0, len, 0, true, true);
+    fresh->source.assign ((size_t) len, 0.0f);
+    for (int c = 0; c < buf.getNumChannels(); ++c)
+        for (int i = 0; i < len; ++i) fresh->source[(size_t) i] += buf.getSample (c, i) / (float) buf.getNumChannels();
+
+    if (! installUserSample (std::move (fresh))) { error = file.getFileName() + " is silent"; return false; }
+    setParam ("exSample", (float) (int) filament::ExSample::User);
+    return true;
+}
+
+juce::String FilamentProcessor::getUserSampleName() const
+{
+    const juce::SpinLock::ScopedLockType lock (userLock);
+    return user != nullptr ? user->name : juce::String();
 }
 
 juce::AudioProcessorEditor* FilamentProcessor::createEditor()
@@ -384,7 +510,22 @@ void FilamentProcessor::getStateInformation (juce::MemoryBlock& destData)
     apvts.state.setProperty ("stateVersion", 2, nullptr);
     apvts.state.setProperty ("presetModified", presetModified.load(), nullptr);
     if (auto xml = apvts.copyState().createXml())
+    {
+        // the user sample travels with the project: 16-bit mono, base64
+        const juce::SpinLock::ScopedLockType lock (userLock);
+        if (user != nullptr && ! user->source.empty())
+        {
+            juce::MemoryBlock pcm (user->source.size() * sizeof (juce::int16));
+            auto* d = static_cast<juce::int16*> (pcm.getData());
+            for (size_t i = 0; i < user->source.size(); ++i)
+                d[i] = (juce::int16) juce::jlimit (-32767, 32767, juce::roundToInt (user->source[i] * 32767.0f));
+            auto* e = xml->createNewChildElement ("USERSAMPLE");
+            e->setAttribute ("name", user->name);
+            e->setAttribute ("rate", user->sourceRate);
+            e->setAttribute ("pcm16", pcm.toBase64Encoding());
+        }
         copyXmlToBinary (*xml, destData);
+    }
 }
 
 void FilamentProcessor::setStateInformation (const void* data, int sizeInBytes)
@@ -396,6 +537,24 @@ void FilamentProcessor::setStateInformation (const void* data, int sizeInBytes)
             pendingProgram = -1;
             cancelPendingUpdate();
             migrateFromV1 (*xml);
+            // the user sample is kept outside the parameter tree
+            std::unique_ptr<UserSample> fresh;
+            if (auto* e = xml->getChildByName ("USERSAMPLE"))
+            {
+                juce::MemoryBlock pcm;
+                if (pcm.fromBase64Encoding (e->getStringAttribute ("pcm16")) && pcm.getSize() >= 2)
+                {
+                    fresh = std::make_unique<UserSample>();
+                    fresh->name = e->getStringAttribute ("name");
+                    fresh->sourceRate = juce::jlimit (8000.0, 384000.0, e->getDoubleAttribute ("rate", 44100.0));
+                    const auto* d = static_cast<const juce::int16*> (pcm.getData());
+                    fresh->source.resize (pcm.getSize() / sizeof (juce::int16));
+                    for (size_t i = 0; i < fresh->source.size(); ++i) fresh->source[i] = (float) d[i] / 32767.0f;
+                }
+                xml->removeChildElement (e, true);
+            }
+            if (! installUserSample (std::move (fresh)))   // (a project without one clears it)
+                installUserSample (nullptr);
             // before version 2 the voice mode menu was Poly / Mono / Legato
             if ((int) xml->getIntAttribute ("stateVersion", 1) < 2)
                 if (auto* vm = xml->getChildByAttribute ("id", "voiceMode"))

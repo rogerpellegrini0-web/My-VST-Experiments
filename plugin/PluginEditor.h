@@ -53,6 +53,15 @@ private:
     juce::Label symKeyLabel { {}, "Key" }, symTuningLabel { {}, "Tuning" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> symKeyAttachment, symTuningAttachment;
 
+    juce::ComboBox sampleBox;
+    juce::TextButton loadButton { "Load..." };
+    juce::Label sampleLabel { {}, "Sample" }, loadLabel { {}, "User Sample" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> sampleAttachment;
+    std::unique_ptr<juce::FileChooser> chooser;
+    juce::String shownSampleName { "-" };
+    void chooseUserSample();
+    void refreshSampleControls();
+
     juce::ComboBox modeBox;
     juce::Label modeLabel { {}, "Mode" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> modeAttachment;

@@ -670,6 +670,109 @@ int main (int argc, char** argv)
         }
     }
 
+    // ---------------------------------------------------------------- sampled exciters
+    std::printf ("\n== Sampled exciters ==\n");
+    {
+        const double fs = 48000.0;
+        auto check = [&] (bool ok, const char* what) { if (! ok) ++failures; std::printf ("  %-58s %s\n", what, ok ? "ok" : "FAIL"); };
+        auto run = [&] (Params p, int note, double seconds) {
+            Engine eng; eng.prepare (fs, 256); eng.setParams (p);
+            return renderNote (eng, note, 0.8f, fs, seconds, 0.3); };
+        auto lv = [&] (const std::vector<float>& x, double a, double b) {
+            double e = 0; for (int i = (int) (a * fs); i < (int) (b * fs); ++i) e += (double) x[(size_t) i] * x[(size_t) i];
+            return 10.0 * std::log10 (e / ((b - a) * fs) + 1e-20); };
+
+        // level 0 = off
+        {
+            Params a = comboParams (0, 0); a.vibratoDepth = 0;
+            Params b = a; b.exSample = (int) ExSample::GuitarBody; b.exSampleLevel = 0.0f;
+            const auto ra = run (a, 57, 0.5), rb = run (b, 57, 0.5);
+            double d = 0; for (size_t i = 0; i < ra.L.size(); ++i) d = std::max (d, (double) std::fabs (ra.L[i] - rb.L[i]));
+            check (d < 1e-6, "Sample Level 0: identical to no sample");
+        }
+
+        // every sample through a plucked string: in tune, level near the pick burst
+        {
+            Params base = comboParams (0, 0); base.vibratoDepth = 0; base.bodyMix = 0;
+            const double ref = lv (run (base, 57, 1.0).L, 0.1, 0.6);
+            double worstC = 0, lo = 1e9, hi = -1e9;
+            for (int s = 1; s < (int) ExSample::User; ++s)
+            {
+                Params p = base; p.exSample = s; p.exSampleLevel = 1.0f;
+                for (int note : { 45, 57, 69 })
+                {
+                    const auto r = run (p, note, 1.0);
+                    const double f = estimatePitch (r.L.data() + (int) (0.4 * fs), (int) (0.25 * fs), fs);
+                    // an inharmonic sample can ring one harmonic much louder than the rest
+                    // (Metal Tap's 1210 Hz mode is A2's 11th harmonic): accept any exact harmonic
+                    const double f0 = 440.0 * std::pow (2.0, (note - 69) / 12.0);
+                    const double h  = std::max (1.0, std::round (f / f0));
+                    worstC = std::max (worstC, std::fabs (1200.0 * std::log2 (f / (h * f0))));
+                    if (note == 57) { const double l = lv (r.L, 0.1, 0.6); lo = std::min (lo, l - ref); hi = std::max (hi, l - ref); }
+                }
+            }
+            std::printf ("  plucked string, 11 samples x 3 notes: worst tuning %.1f cents (of a harmonic); level vs pick burst %+.1f .. %+.1f dB\n", worstC, lo, hi);
+            check (worstC < 8.0, "sampled plucks stay in tune");
+            check (lo > -4.0 && hi < 4.0, "sampled plucks sit near the standard pick level");
+        }
+
+        // sustained exciters: the sample adds an attack transient; the sustain and pitch are unchanged
+        {
+            bool tuned = true, sustain = true, louder = true;
+            for (int e = 1; e < kNumExciters; ++e)
+            {
+                const int r = e == 1 ? 0 : e == 2 ? 1 : e == 3 ? 4 : 3;   // the classic pairing
+                Params a = comboParams (e, r); a.vibratoDepth = 0; a.bodyMix = 0;
+                Params b = a; b.exSample = (int) ExSample::MetalTap; b.exSampleLevel = 1.0f;
+                const auto ra = run (a, 57, 1.2), rb = run (b, 57, 1.2);
+                const double atkA = lv (ra.L, 0.0, 0.05), atkB = lv (rb.L, 0.0, 0.05), susA = lv (ra.L, 0.6, 1.1), susB = lv (rb.L, 0.6, 1.1);
+                const double fa = estimatePitch (ra.L.data() + (int) (0.6 * fs), (int) (0.3 * fs), fs);
+                const double fb = estimatePitch (rb.L.data() + (int) (0.6 * fs), (int) (0.3 * fs), fs);
+                std::printf ("  %-5s/%-6s attack %+.1f dB with the sample, sustain %+.1f dB, pitch %+.1f cents\n", kExcNames[e], kResNames[r],
+                             atkB - atkA, susB - susA, 1200.0 * std::log2 (fb / fa));
+                tuned   = tuned && std::fabs (1200.0 * std::log2 (fb / fa)) < 5.0;
+                sustain = sustain && std::fabs (susB - susA) < 2.5;
+                louder  = louder && atkB > atkA + 2.0;
+            }
+            check (louder, "sustained exciters: the sample adds an audible attack");
+            check (sustain && tuned, "sustained exciters: sustain level and pitch unchanged");
+        }
+
+        // a user sample, Pitch and Length
+        {
+            std::vector<float> knock ((size_t) (0.2 * fs));
+            for (size_t i = 0; i < knock.size(); ++i) { const double t = (double) i / fs; knock[i] = (float) (std::sin (2 * (double) kPi * 1500 * t) * std::exp (-t * 30)); }
+            Params p = comboParams (0, 0); p.vibratoDepth = 0; p.exSample = (int) ExSample::User; p.exSampleLevel = 1.0f;
+            Engine eng; eng.prepare (fs, 256); eng.setParams (p);
+            const auto silent = renderNote (eng, 57, 0.8f, fs, 0.3, 0.1);
+            Engine eng2; eng2.prepare (fs, 256); eng2.setParams (p); eng2.setUserSample (knock.data(), (int) knock.size());
+            const auto sounding = renderNote (eng2, 57, 0.8f, fs, 0.3, 0.1);
+            std::printf ("  user sample at 100%%: none set %.1f dB, set %.1f dB\n", lv (silent.L, 0, 0.3), lv (sounding.L, 0, 0.3));
+            check (lv (silent.L, 0, 0.3) < -100 && lv (sounding.L, 0, 0.3) > -40, "user sample drives the voice (silent when none is set)");
+
+            // Length: a long noise sample into a quickly-decaying string keeps it sounding only
+            // as long as the sample plays
+            std::vector<float> hiss ((size_t) fs);
+            { Noise nz (77); for (auto& v : hiss) v = 0.5f * nz.next(); }
+            auto tailWith = [&] (float length) {
+                Params q = p; q.decay = 0.1f; q.exSampleLength = length;
+                Engine e3; e3.prepare (fs, 256); e3.setParams (q); e3.setUserSample (hiss.data(), (int) hiss.size());
+                return lv (renderNote (e3, 57, 0.8f, fs, 0.8, 0.1).L, 0.3, 0.6); };
+            const double shortL = tailWith (0.05f), longL = tailWith (2.0f);
+            std::printf ("  1 s noise sample, 0.3-0.6 s: Length 50 ms %.1f dB, Length 2 s %.1f dB\n", shortL, longL);
+            check (longL > shortL + 30.0, "Length cuts the sample off");
+            bool fine = true;
+            for (float pitch : { -24.0f, -7.0f, 0.0f, 12.0f, 24.0f })
+                for (int smp = 1; smp < (int) ExSample::User; ++smp)
+                {
+                    Params q = comboParams (smp % kNumExciters, (smp * 3) % kNumResonators); q.exSample = smp; q.exSamplePitch = pitch; q.exSampleLevel = 1.0f;
+                    const auto r = run (q, 36 + smp * 4, 0.4);
+                    for (float v : r.L) fine = fine && std::isfinite (v) && std::fabs (v) < 4.0f;
+                }
+            check (fine, "all samples at all pitches, many pairings: stable");
+        }
+    }
+
     // ---------------------------------------------------------------- velocity -> bite
     std::printf ("\n== Velocity to Bite ==\n");
     {

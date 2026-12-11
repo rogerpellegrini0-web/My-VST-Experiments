@@ -89,6 +89,24 @@ FilamentEditor::FilamentEditor (FilamentProcessor& p)
     sections.push_back ({ "PLAY",       { make ("glide", "Glide"), make ("bendRange", "Bend"), make ("velSens", "Vel Sens"),
                                           make ("velBite", "Vel \xe2\x86\x92 Bite") }, {} });
     sections.back().extras = { { &modeLabel, &modeBox } };
+    sections.push_back ({ "SAMPLED EXCITER", { make ("exSmpLevel", "Level"), make ("exSmpPitch", "Pitch"),
+                                               make ("exSmpLength", "Length") }, {} });
+    sections.back().extras = { { &sampleLabel, &sampleBox }, { &loadLabel, &loadButton } };
+    sampleBox.addItemList (FilamentProcessor::exSampleNames(), 1);
+    for (auto* l : { &sampleLabel, &loadLabel })
+    {
+        l->setFont (juce::FontOptions (13.0f, juce::Font::bold));
+        l->setJustificationType (juce::Justification::centred);
+        addAndMakeVisible (*l);
+    }
+    addAndMakeVisible (sampleBox);
+    sampleAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (processor.apvts, "exSample", sampleBox);
+    loadButton.setColour (juce::TextButton::buttonColourId, kBackground);
+    loadButton.setColour (juce::TextButton::textColourOffId, kText);
+    loadButton.setTooltip ("Load a WAV, AIFF or FLAC file to use as the excitation (it is saved with the project)");
+    loadButton.onClick = [this] { chooseUserSample(); };
+    addAndMakeVisible (loadButton);
+
     sections.push_back ({ "VIBRATO",    { make ("vibRate", "Rate"), make ("vibDepth", "Depth") }, {} });
     sections.push_back ({ "STRANGE",    { make ("strange", "Strange") }, {} });
     {
@@ -178,7 +196,8 @@ FilamentEditor::FilamentEditor (FilamentProcessor& p)
         refreshPresetDisplay (true);
     }
 
-    setSize (900, 660);
+    setSize (900, 800);
+    refreshSampleControls();
     updateForModel();
     startTimerHz (15);
 }
@@ -209,9 +228,36 @@ void FilamentEditor::refreshPresetDisplay (bool force)
         presetBox.setSelectedId (index + 1, juce::dontSendNotification);
 }
 
+void FilamentEditor::chooseUserSample()
+{
+    chooser = std::make_unique<juce::FileChooser> ("Load an excitation sample", juce::File(), "*.wav;*.aif;*.aiff;*.flac");
+    chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                          [this] (const juce::FileChooser& fc)
+                          {
+                              const auto file = fc.getResult();
+                              if (file == juce::File()) return;
+                              juce::String error;
+                              if (! processor.loadUserSample (file, error))
+                                  juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Filament", error);
+                              refreshSampleControls();
+                          });
+}
+
+void FilamentEditor::refreshSampleControls()
+{
+    const auto name = processor.getUserSampleName();
+    if (name == shownSampleName) return;
+    shownSampleName = name;
+    loadButton.setButtonText (name.isEmpty() ? juce::String ("Load...") : name);
+    // the menu shows which sample "User Sample" is
+    sampleBox.changeItemText ((int) filament::ExSample::User + 1, name.isEmpty() ? juce::String ("User Sample (none loaded)")
+                                                                                   : "User: " + name);
+}
+
 void FilamentEditor::timerCallback()
 {
     refreshPresetDisplay (false);
+    refreshSampleControls();
     const int e = (int) processor.apvts.getRawParameterValue ("exciter")->load();
     const int r = (int) processor.apvts.getRawParameterValue ("resonator")->load();
     const int m = (int) processor.apvts.getRawParameterValue ("voiceMode")->load();
@@ -305,12 +351,14 @@ void FilamentEditor::resized()
     area.removeFromBottom (78);
 
     const int gap = 10;
-    const int rowH = (area.getHeight() - 2 * gap) / 3;
+    const int rowH = (area.getHeight() - 3 * gap) / 4;
     auto row1 = area.removeFromTop (rowH);
     area.removeFromTop (gap);
     auto row2 = area.removeFromTop (rowH);
     area.removeFromTop (gap);
-    auto row3 = area;
+    auto row3 = area.removeFromTop (rowH);
+    area.removeFromTop (gap);
+    auto row4 = area;
 
     auto layoutRow = [gap] (juce::Rectangle<int> row, std::initializer_list<Section*> secs)
     {
@@ -327,7 +375,9 @@ void FilamentEditor::resized()
     };
     layoutRow (row1, { &sections[0], &sections[1] });
     layoutRow (row2, { &sections[2], &sections[3] });
-    layoutRow (row3, { &sections[4], &sections[5], &sections[6], &sections[7] });
+    // 4: sampled exciter, 5: vibrato, 6: strange, 7: sympathetic, 8: body / out
+    layoutRow (row3, { &sections[4], &sections[5], &sections[6] });
+    layoutRow (row4, { &sections[7], &sections[8] });
 
     for (auto& s : sections)
     {

@@ -48,7 +48,7 @@ All pairings share these stages:
 
 ## Presets
 
-The preset menu at the top of the window (with ◀ ▶ to step through) has 37 factory sounds.
+The preset menu at the top of the window (with ◀ ▶ to step through) has 44 factory sounds.
 A `*` after the name means you've changed something since loading it. Your own
 sounds are saved with the Cubase project, and you can store them with Cubase's own preset
 save (the disk icon in the plugin window), which writes a `.vstpreset` file.
@@ -58,6 +58,7 @@ save (the disk icon in the plugin window), which writes a `.vstpreset` file.
 | **Realistic** | Init, Nylon Guitar, Steel Guitar, Concert Harp, Hammered Dulcimer, Cello, Violin, Clarinet, Alto Sax, Oboe, Trumpet, French Horn, Flute, Pan Pipe, Sitar, Tanpura, Sarangi, Santoor, Dizi |
 | **Hybrid** | Bowed Cone, Reed Fiddle, Plucked Horn, Brass Strings, Air Clarinet, Kazoo Reed |
 | **Strange** | Bell Garden, Gong Bloom, Underwater Plates, Glass Bow, Bowed Metal, E-Bow Drone, Brass Scream, Sax Growler, Broken Bugle, Chaos Choir, Jawari Halo, Buzz Reed Drone |
+| **Sampled** | Commuted Guitar, Felt Piano, Rosin Violin, Slap Sax, Chiff Flute, Mallet Pipes, Tin Harp (see *Sampled exciters* below) |
 
 The Sitar, Sarangi and Santoor use sympathetic strings tuned to C. Set *Key* to the key
 of your music. The Sitar plays in Legato mode, so overlapping notes slide (meend).
@@ -99,8 +100,13 @@ build applies it automatically.
 | 9 | Alto Sax | 22 | Plucked Horn | 35 | Chaos Choir |
 | 10 | Oboe | 23 | Brass Strings | 36 | Jawari Halo |
 | 11 | Trumpet | 24 | Air Clarinet | 37 | Buzz Reed Drone |
-| 12 | French Horn | 25 | Kazoo Reed | | |
-| 13 | Flute | 26 | Bell Garden | | |
+| 12 | French Horn | 25 | Kazoo Reed | 38 | Commuted Guitar |
+| 13 | Flute | 26 | Bell Garden | 39 | Felt Piano |
+| | | | | 40 | Rosin Violin |
+| | | | | 41 | Slap Sax |
+| | | | | 42 | Chiff Flute |
+| | | | | 43 | Mallet Pipes |
+| | | | | 44 | Tin Harp |
 
 ## Playing it from a keyboard
 
@@ -158,6 +164,39 @@ out low strings left to high strings right.
 - **Key** and **Tuning** (chromatic, drone on tonic and fifth, major, minor, pentatonic)
   set what they're tuned to. Set the key to the key of the music.
 - **Mix** sets how loud the halo is (0 % = off), and **Decay** how long it rings.
+
+## Sampled exciters
+
+The **SAMPLED EXCITER** panel feeds a short sampled sound into the resonator at the start
+of each note. That sound can be a pick scrape, a felt hammer, the knock of an instrument
+body or a breath chiff. The waveguide then carries the note, so it stays in tune, follows
+pitch bend and responds to every other control. This technique is known as *commuted
+synthesis*. Its trick is to put an instrument body's impulse response into the excitation,
+so the whole body is heard at the start of each note. It's one of the most effective ways
+to make a plucked or struck model sound real.
+
+| Sample | Character |
+|---|---|
+| **Pick, Finger** | Plectrum click and string scrape; a soft fleshy pluck |
+| **Felt Hammer, Wood Mallet, Metal Tap** | Piano-hammer thump; marimba-like knock; inharmonic metal ring |
+| **Guitar Body, Violin Body, Soundboard** | Commuted bodies: a strike through the body modes of an acoustic guitar, a violin, and a piano soundboard |
+| **Breath Chiff, Bow Scrape, Tongue Slap** | Onsets for the sustained exciters: a flute's chiff, a bow's grainy catch, a sax slap-tongue pop |
+| **User Sample** | Your own sound: click **Load...** and pick a WAV, AIFF or FLAC file |
+
+| Control | What it does |
+|---|---|
+| **Level** | How hard the sample drives the resonator. With the *Pluck* exciter it crossfades: at 100 % the sample replaces the pick burst completely (pure commuted synthesis) |
+| **Pitch** | Playback speed of the sample, ±24 semitones: lower is darker and longer, higher is brighter and shorter |
+| **Length** | Fades the sample out after this time, to use only its start |
+
+- **Velocity** also makes the sample brighter for harder notes (scaled by *Vel Sens*).
+- On the bowed and blown exciters the sample adds to the attack; the sustained tone is unchanged.
+- The built-in samples are synthesised by Filament itself, so the plugin ships no audio files.
+
+Your loaded sample is **saved inside the Cubase project** (up to 4 seconds, mono), so the
+project still works if the original file moves. Leading silence is trimmed and the level
+is normalised. When you use a body sample, turn **Body Mix** down: the body is already in
+the excitation.
 
 ## The Strange knob
 

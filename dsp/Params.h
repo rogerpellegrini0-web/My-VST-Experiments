@@ -49,6 +49,13 @@ struct Params
     float attack      = 0.05f;  // seconds, continuous exciters only
     float bite        = 0.5f;   // 0..1: onset transient (tonguing, bow bite, lip blip)
 
+    // Sampled exciter (see ExciterSamples.h): a recorded-style excitation fed into the
+    // resonator at each note start, on top of (or, for Pluck, instead of) the exciter
+    int   exSample       = 0;      // ExSample: 0 = off
+    float exSampleLevel  = 0.7f;   // 0..1; with Pluck, 100 % replaces the pick burst entirely
+    float exSamplePitch  = 0.0f;   // semitones: playback speed of the sample
+    float exSampleLength = 2.0f;   // seconds: the sample is faded out after this
+
     // Resonator
     float position    = 0.5f;   // excitation point along string / bore (pluck position for tubes)
     float decay       = 4.0f;   // seconds, T60 of the fundamental / loop loss for driven tubes

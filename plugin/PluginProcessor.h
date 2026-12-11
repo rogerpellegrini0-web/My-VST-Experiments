@@ -44,6 +44,7 @@ public:
     static juce::StringArray exciterNames();
     static juce::StringArray resonatorNames();
     static juce::StringArray voiceModeNames();
+    static juce::StringArray exSampleNames();
     static int voiceModeIndex (filament::VoiceMode mode, int polyVoices);
 
     juce::AudioProcessorValueTreeState apvts;
@@ -54,6 +55,12 @@ public:
     void applyPreset (int index);
     int  getPresetIndex() const;
     bool isPresetModified() const noexcept { return presetModified.load(); }
+
+    // User sample for the sampled exciter (message thread). WAV / AIFF / FLAC, mixed to mono,
+    // leading silence trimmed, normalised, at most kMaxUserSeconds. Saved inside the project.
+    static constexpr double kMaxUserSeconds = 4.0;
+    bool loadUserSample (const juce::File& file, juce::String& error);
+    juce::String getUserSampleName() const;
 
 private:
     void parameterChanged (const juce::String& parameterID, float newValue) override;
@@ -70,6 +77,20 @@ private:
     void handleMidi (const juce::MidiMessage& m);
     static void migrateFromV1 (juce::XmlElement& xml);
 
+    struct UserSample
+    {
+        juce::String name;
+        double sourceRate = 44100.0;
+        std::vector<float> source;      // as loaded (mono, normalised)
+        std::vector<float> resampled;   // at the engine's sample rate
+        double resampledRate = 0.0;
+        void resampleTo (double rate);
+    };
+    bool installUserSample (std::unique_ptr<UserSample> fresh);
+    std::unique_ptr<UserSample> user;   // guarded by userLock (the audio thread only try-locks)
+    mutable juce::SpinLock userLock;
+    std::atomic<double> engineRate { 48000.0 };
+
     filament::Engine engine;
     juce::AudioBuffer<float> scratch;   // second channel when the host gives us mono out
 
@@ -84,6 +105,10 @@ private:
         std::atomic<float>* noise {};
         std::atomic<float>* attack {};
         std::atomic<float>* bite {};
+        std::atomic<float>* exSample {};
+        std::atomic<float>* exSmpLevel {};
+        std::atomic<float>* exSmpPitch {};
+        std::atomic<float>* exSmpLength {};
         std::atomic<float>* decay {};
         std::atomic<float>* damping {};
         std::atomic<float>* stiffness {};

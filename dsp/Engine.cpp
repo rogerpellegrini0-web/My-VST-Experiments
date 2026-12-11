@@ -124,9 +124,13 @@ void SympatheticStrings::process (const float* in, float* outL, float* outR, int
 void Engine::prepare (double sampleRate, int maxBlockSize)
 {
     fs = sampleRate;
+    samples.build (fs);
     uint32_t seed = 12345u;
     for (auto& v : voices)
+    {
         v.prepare (fs, seed += 0x9E3779B9u);
+        v.setSampleLibrary (&samples);
+    }
     mono.assign ((size_t) std::max (1, maxBlockSize), 0.0f);
     symL.assign (mono.size(), 0.0f);
     symR.assign (mono.size(), 0.0f);

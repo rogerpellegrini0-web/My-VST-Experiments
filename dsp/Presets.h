@@ -295,6 +295,64 @@ inline std::vector<Preset> factoryPresets()
         p.damping = 0.4f; p.release = 0.6f; p.vibratoDepth = 0.05f;
         p.atToBreath = 0.4f; p.atToStrange = 0.3f; p.bodyMix = 0.2f; p.strange = 0.85f; });
 
+    // ------------------------------------------------------------------ Sampled exciters
+    // (added at the end so older presets keep their Program Change numbers)
+    add ("Sampled", "Commuted Guitar", [] (Params& p) {
+        p.exciter = E::Pluck; p.resonator = R::String;
+        p.tone = 0.45f; p.noise = 0.1f; p.position = 0.55f;
+        p.decay = 3.5f; p.damping = 0.55f; p.stiffness = 0.05f; p.release = 0.35f; p.vibratoDepth = 0.05f;
+        p.exSample = 6; p.exSampleLevel = 1.0f;          // guitar body (the body is in the excitation)
+        p.bodyMix = 0.15f; p.bodySize = 0.55f; });
+
+    add ("Sampled", "Felt Piano", [] (Params& p) {
+        p.exciter = E::Pluck; p.resonator = R::String;
+        p.tone = 0.45f; p.noise = 0.0f; p.position = 0.12f;
+        p.decay = 9.0f; p.damping = 0.4f; p.stiffness = 0.3f; p.release = 0.35f; p.vibratoDepth = 0.0f;
+        p.exSample = 8; p.exSampleLevel = 1.0f;          // hammer through the soundboard
+        p.symMix = 0.25f; p.symTuning = 0; p.symDecay = 5.0f;
+        p.bodyMix = 0.1f; p.bodySize = 0.8f; p.polyVoices = 32; });
+
+    add ("Sampled", "Rosin Violin", [] (Params& p) {
+        p.exciter = E::Bow; p.resonator = R::String;
+        p.tone = 0.55f; p.shape = 0.5f; p.pressure = 0.7f; p.noise = 0.12f; p.attack = 0.03f;
+        p.position = 0.45f; p.decay = 4.0f; p.damping = 0.5f; p.stiffness = 0.08f; p.release = 0.4f;
+        p.vibratoRate = 5.6f; p.vibratoDepth = 0.35f; p.atToBreath = 0.35f;
+        p.exSample = 10; p.exSampleLevel = 0.8f;         // the bow's grainy catch
+        p.bodyMix = 0.55f; p.bodySize = 0.45f; p.bite = 0.7f; p.velToBite = 0.5f; });
+
+    add ("Sampled", "Slap Sax", [] (Params& p) {
+        p.exciter = E::Reed; p.resonator = R::ConicalTube;
+        p.tone = 0.55f; p.shape = 0.45f; p.pressure = 0.6f; p.noise = 0.2f; p.attack = 0.02f;
+        p.damping = 0.5f; p.release = 0.15f;
+        p.vibratoRate = 5.0f; p.vibratoDepth = 0.25f; p.voiceMode = M::Legato; p.glide = 0.04f;
+        p.atToBreath = 0.35f; p.growl = 0.08f; p.bite = 0.6f; p.velToBite = 0.65f;
+        p.exSample = 11; p.exSampleLevel = 1.0f;         // slap tongue
+        p.bodyMix = 0.05f; });
+
+    add ("Sampled", "Chiff Flute", [] (Params& p) {
+        p.exciter = E::Jet; p.resonator = R::OpenTube;
+        p.tone = 0.5f; p.shape = 0.5f; p.pressure = 0.55f; p.noise = 0.25f; p.attack = 0.04f;
+        p.damping = 0.5f; p.release = 0.15f;
+        p.vibratoRate = 5.0f; p.vibratoDepth = 0.35f; p.voiceMode = M::Legato; p.glide = 0.03f;
+        p.atToBreath = 0.35f; p.bite = 0.5f; p.velToBite = 0.65f;
+        p.exSample = 9; p.exSampleLevel = 0.9f;          // breath chiff
+        p.bodyMix = 0.0f; });
+
+    add ("Sampled", "Mallet Pipes", [] (Params& p) {
+        p.exciter = E::Pluck; p.resonator = R::OpenTube;
+        p.tone = 0.6f; p.noise = 0.0f; p.position = 0.5f;
+        p.decay = 1.6f; p.damping = 0.45f; p.release = 0.6f; p.vibratoDepth = 0.0f;
+        p.exSample = 4; p.exSampleLevel = 1.0f;          // wooden mallet
+        p.bodyMix = 0.3f; p.bodySize = 0.4f; p.levelDb = 2.0f; });
+
+    add ("Sampled", "Tin Harp", [] (Params& p) {
+        p.exciter = E::Pluck; p.resonator = R::String;
+        p.tone = 0.7f; p.noise = 0.0f; p.position = 0.25f;
+        p.decay = 6.0f; p.damping = 0.3f; p.stiffness = 0.15f; p.release = 1.0f; p.vibratoDepth = 0.0f;
+        p.exSample = 5; p.exSampleLevel = 0.8f;          // metal tap
+        p.strange = 0.2f; p.symMix = 0.4f; p.symTuning = 2; p.symDecay = 8.0f;
+        p.bodyMix = 0.25f; p.bodySize = 0.6f; });
+
     return list;
 }
 

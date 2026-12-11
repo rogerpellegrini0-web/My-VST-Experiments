@@ -2,6 +2,7 @@
 #pragma once
 
 #include "DspUtils.h"
+#include "ExciterSamples.h"
 #include "Params.h"
 
 #include <array>
@@ -25,6 +26,7 @@ class Voice
 {
 public:
     void prepare (double sampleRate, uint32_t noiseSeed);
+    void setSampleLibrary (const ExciterSampleLibrary* lib) noexcept { library = lib; }
 
     void start (int note, float velocity, const Params& p);
     void retrigger (float velocity, const Params& p);   // same note pressed again
@@ -56,6 +58,8 @@ private:
     float velocityToAmp (float velocity, const Params& p) const noexcept;
     float envTick() noexcept;
     float excite (float incoming) noexcept;
+    void startSample (const Params& p);
+    float sampleTick() noexcept;
     void renderSamples (float* out, int n) noexcept;
 
     double    fs = 48000.0;
@@ -113,6 +117,14 @@ private:
     float boreScale = 1.0f;       // pitch compensation for exciters that pull the resonance
 
     float outGain = 1.0f;
+
+    // sampled exciter
+    const ExciterSampleLibrary* library = nullptr;
+    ExSample  smpId = ExSample::Off;
+    SampleRef smp;                                // refreshed every block (the user sample can change)
+    bool  smpOn = false;
+    float smpPos = 0.0f, smpRate = 1.0f, smpEnd = 0.0f, smpFadeStart = 0.0f, smpLevel = 0.0f;
+    OnePoleLP smpLp;                              // velocity brightness
 
     // Bite: onset transient of sustained exciters
     float onset = 1.0f;                           // 1 at note start, decays over ~35 ms
