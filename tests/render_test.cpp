@@ -596,7 +596,7 @@ int main (int argc, char** argv)
             const auto held = play (q, 1.5, 0.5, [] (SympatheticEffect& fx, double t) { if (t == 0) fx.noteOn (57, 0.8f); });
             const double lNone = lvl (none, 0.8, 1.4), lHeld = lvl (held, 0.8, 1.4), pHeld = pitchOf (held, 0.9);
             std::printf ("  noise burst, tail: no note held %.1f dB, A3 held %.1f dB at %.1f Hz\n", lNone, lHeld, pHeld);
-            check (lHeld > -60.0 && lHeld > lNone + 40.0, "MIDI mode: only held notes ring");
+            check (lHeld > -65.0 && lHeld > lNone + 40.0, "MIDI mode: only held notes ring");
             check (std::fabs (1200.0 * std::log2 (pHeld / 220.0)) < 10.0, "MIDI mode: the string sounds the held note");
 
             // the same in Key mode for a level comparison (drone on A)

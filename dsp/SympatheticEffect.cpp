@@ -9,7 +9,7 @@ namespace
     float dbToGain (float db) noexcept { return std::pow (10.0f, db / 20.0f); }
     constexpr float kCoupling = 0.012f;   // input -> strings (same as Filament's bridge)
     constexpr float kWetScale = 0.7f;     // strings -> output for a 12-string bank
-    constexpr float kMidiWetScale = 1.0f; // strings -> output in the MIDI-played mode
+    constexpr float kMidiWetScale = 3.0f; // strings -> output in the MIDI-played mode (one string per note: louder)
 
     // MIDI-played mode: the strings stacked on every held note (semitones, input gain)
     struct Stack { int count; float offset[SympatheticEffect::kMaxStack]; float gain[SympatheticEffect::kMaxStack]; };
