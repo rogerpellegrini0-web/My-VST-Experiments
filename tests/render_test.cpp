@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <functional>
 #include <random>
 #include <string>
 #include <vector>
@@ -572,6 +573,101 @@ int main (int argc, char** argv)
             for (float v : out) stable = stable && std::isfinite (v) && std::fabs (v) < 4.0f;
         }
         check (stable, "random settings: stable and bounded");
+
+        // ---- MIDI-played mode: held notes tune the strings
+        std::printf ("  -- MIDI-played mode --\n");
+        {
+            // noise in; `events(fx, t)` plays notes at block starts; returns the output (left)
+            auto play = [&] (SymFxParams q, double seconds, double noiseUntil, const std::function<void (SympatheticEffect&, double)>& events) {
+                SympatheticEffect fx; fx.prepare (fs, 256); fx.setParams (q);
+                const int n = (int) (seconds * fs);
+                std::vector<float> L ((size_t) n), R; std::mt19937 nr (11); std::uniform_real_distribution<float> nu (-1, 1);
+                for (int i = 0; i < n; ++i) L[(size_t) i] = i < noiseUntil * fs ? 0.3f * nu (nr) : 0.0f;
+                R = L;
+                for (int pos = 0; pos + 256 <= n; pos += 256) { events (fx, pos / fs); fx.process (L.data() + pos, R.data() + pos, 256); }
+                return L; };
+            auto lvl = [&] (const std::vector<float>& x, double a, double b) {
+                double e = 0; for (int i = (int) (a * fs); i < (int) (b * fs); ++i) e += (double) x[(size_t) i] * x[(size_t) i];
+                return 10.0 * std::log10 (e / ((b - a) * fs) + 1e-20); };
+            auto pitchOf = [&] (const std::vector<float>& x, double a) { return estimatePitch (x.data() + (int) (a * fs), (int) (0.25 * fs), fs); };
+
+            SymFxParams q; q.source = SymSource::Midi; q.stack = SymNoteStack::Unison; q.mix = 1.0f; q.bodyMix = 0.0f; q.decay = 4.0f;
+            const auto none = play (q, 1.5, 0.5, [] (SympatheticEffect&, double) {});
+            const auto held = play (q, 1.5, 0.5, [] (SympatheticEffect& fx, double t) { if (t == 0) fx.noteOn (57, 0.8f); });
+            const double lNone = lvl (none, 0.8, 1.4), lHeld = lvl (held, 0.8, 1.4), pHeld = pitchOf (held, 0.9);
+            std::printf ("  noise burst, tail: no note held %.1f dB, A3 held %.1f dB at %.1f Hz\n", lNone, lHeld, pHeld);
+            check (lHeld > -60.0 && lHeld > lNone + 40.0, "MIDI mode: only held notes ring");
+            check (std::fabs (1200.0 * std::log2 (pHeld / 220.0)) < 10.0, "MIDI mode: the string sounds the held note");
+
+            // the same in Key mode for a level comparison (drone on A)
+            SymFxParams k = q; k.source = SymSource::KeyScale; k.key = 9;
+            const double lKey = lvl (play (k, 1.5, 0.5, [] (SympatheticEffect&, double) {}), 0.8, 1.4);
+            SymFxParams q2 = q; q2.stack = SymNoteStack::OctaveFifth;
+            const double lStack = lvl (play (q2, 1.5, 0.5, [] (SympatheticEffect& fx, double t) { if (t == 0) fx.noteOn (57, 0.8f); }), 0.8, 1.4);
+            std::printf ("  tail level: Key mode drone %.1f dB; MIDI mode one note %.1f dB, + oct + 5th %.1f dB\n", lKey, lHeld, lStack);
+            check (std::fabs (lHeld - lKey) < 9.0 && std::fabs (lStack - lKey) < 9.0, "MIDI mode level close to Key mode");
+
+            // bend
+            const auto bent = play (q, 1.5, 0.5, [] (SympatheticEffect& fx, double t) { if (t == 0) { fx.noteOn (57, 0.8f); fx.setPitchBend (2.0f); } });
+            const double pBent = pitchOf (bent, 0.9);
+            std::printf ("  bend +2: %.1f Hz\n", pBent);
+            check (std::fabs (1200.0 * std::log2 (pBent / (220.0 * std::pow (2.0, 2.0 / 12.0)))) < 10.0, "pitch bend retunes the held strings");
+
+            // release (continuous noise; key up at 1 s) and the sustain pedal
+            q.release = 0.3f;
+            const auto rel = play (q, 2.0, 2.0, [] (SympatheticEffect& fx, double t) { if (t == 0) fx.noteOn (57, 0.8f); if (t >= 1.0 && t < 1.0 + 256 / 48000.0) fx.noteOff (57); });
+            const auto ped = play (q, 2.0, 2.0, [] (SympatheticEffect& fx, double t) { if (t == 0) { fx.setSustain (true); fx.noteOn (57, 0.8f); }
+                                                                                     if (t >= 1.0 && t < 1.0 + 256 / 48000.0) fx.noteOff (57); });
+            const double before = lvl (rel, 0.7, 1.0), after = lvl (rel, 1.6, 2.0), pedal = lvl (ped, 1.6, 2.0);
+            std::printf ("  key up at 1 s: %.1f dB before, %.1f dB 0.6 s later; with the sustain pedal %.1f dB\n", before, after, pedal);
+            check (after < before - 25.0 && std::fabs (pedal - before) < 4.0, "note-off damps the strings, the sustain pedal holds them");
+
+            // velocity
+            const double soft = lvl (play (q, 1.5, 0.5, [] (SympatheticEffect& fx, double t) { if (t == 0) fx.noteOn (57, 0.1f); }), 0.8, 1.4);
+            std::printf ("  velocity 0.1 vs 0.8: %.1f vs %.1f dB\n", soft, lHeld);
+            check (soft < lHeld - 3.0, "softer notes excite the strings less");
+
+            // a big chord storm: more strings than the bank has
+            SymFxParams r = q; r.stack = SymNoteStack::OctaveBelowAbove; r.release = 2.0f;
+            bool fine = true; int most = 0;
+            {
+                SympatheticEffect fx; fx.prepare (fs, 256); fx.setParams (r);
+                std::vector<float> L (256), R (256); std::mt19937 nr (5); std::uniform_real_distribution<float> nu (-1, 1);
+                for (int b = 0; b < 1200; ++b)
+                {
+                    if (b % 4 == 0) fx.noteOn (24 + (b / 4 * 7) % 80, 0.9f);
+                    if (b % 4 == 2 && b > 200) fx.noteOff (24 + ((b - 200) / 4 * 7) % 80);
+                    if (b == 600) fx.setSustain (true);
+                    if (b == 900) fx.setSustain (false);
+                    if (b % 50 == 0) { r.clang = nu (nr) * 0.5f + 0.5f; r.decay = 1.0f + 10.0f * (nu (nr) + 1.0f); fx.setParams (r); fx.setPitchBend (nu (nr) * 2.0f); }
+                    for (int i = 0; i < 256; ++i) L[(size_t) i] = R[(size_t) i] = 0.5f * nu (nr);
+                    fx.process (L.data(), R.data(), 256);
+                    most = std::max (most, fx.stringCount());
+                    for (int i = 0; i < 256; ++i) fine = fine && std::isfinite (L[(size_t) i]) && std::fabs (L[(size_t) i]) < 4.0f;
+                }
+                fx.allNotesOff();
+                for (int b = 0; b < 2000; ++b) { std::fill (L.begin(), L.end(), 0.0f); std::fill (R.begin(), R.end(), 0.0f); fx.process (L.data(), R.data(), 256); }
+                std::printf ("  note storm: at most %d strings; %d left processing after all notes off\n", most, fx.stringCount());
+                fine = fine && most <= SympatheticBank::kMaxStrings && fx.stringCount() == 0;
+            }
+            check (fine, "note storm: stable, string limit kept, strings freed afterwards");
+
+            // switching modes while sounding
+            bool sw = true;
+            {
+                SymFxParams m = q; SympatheticEffect fx; fx.prepare (fs, 256); fx.setParams (m);
+                std::vector<float> L (256), R (256); std::mt19937 nr (9); std::uniform_real_distribution<float> nu (-1, 1);
+                for (int b = 0; b < 800; ++b)
+                {
+                    if (b % 100 == 0) { m.source = (b / 100) % 2 ? SymSource::KeyScale : SymSource::Midi; fx.setParams (m); }
+                    if (b % 30 == 0) fx.noteOn (40 + b % 30, 0.7f);
+                    for (int i = 0; i < 256; ++i) L[(size_t) i] = R[(size_t) i] = 0.3f * nu (nr);
+                    fx.process (L.data(), R.data(), 256);
+                    for (int i = 0; i < 256; ++i) sw = sw && std::isfinite (L[(size_t) i]) && std::fabs (L[(size_t) i]) < 4.0f;
+                }
+            }
+            check (sw, "switching Key / MIDI mode while playing: stable");
+        }
     }
 
     // ---------------------------------------------------------------- velocity -> bite

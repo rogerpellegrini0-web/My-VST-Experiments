@@ -45,59 +45,76 @@ void SympatheticBank::configure (const float* midi, int count, float decay, floa
     if (! changed) return;
 
     numStrings = count;
-    lastDecay = decay; lastDamping = damping; lastClang = clang; lastLayout = panByPitch ? 1 : 0;
+    lastDecay = decay; lastLayout = panByPitch ? 1 : 0;
+    setCharacter (damping, clang);
     float lowest = 1e9f, highest = -1e9f;
     for (int i = 0; i < count; ++i) { lowest = std::min (lowest, midi[i]); highest = std::max (highest, midi[i]); }
 
-    const float pole = poleForRate (knob3 (damping, 0.05f, 0.25f, 0.7f), fs);
-    // clang stage 1: stretched partials (dispersion); stage 2: scrambled partials
-    const float stretch = ramp (clang, 0.0f, 0.6f);
-    const float scramble = 0.9f * ramp (clang, 0.3f, 1.0f);
-
     for (int i = 0; i < count; ++i)
     {
-        auto& s = strings[(size_t) i];
-        tuned[(size_t) i] = midi[i];
         const float f = clampf (440.0f * std::exp2 ((midi[i] - 69.0f) / 12.0f), 20.0f, (float) fs * 0.2f);
-        const float w = kTwoPi * f / (float) fs;
-        const float period = (float) fs / f;
-
-        s.loss.p = pole;
-        float pd = OnePoleLP::phaseDelay (pole, w);
-
-        s.useDisp = stretch > 0.0f;
-        if (s.useDisp)
-        {
-            const float fc = f * std::exp2 (lerpf (5.0f, 1.0f, stretch));
-            float a = -(1.0f - std::min (0.9f, kTwoPi * fc / (float) fs)) * std::min (1.0f, stretch * 4.0f);
-            auto dispDelay = [&] (float c) { return 2.0f * Allpass1::phaseDelay (c, w); };
-            while (pd + dispDelay (a) > 0.45f * period && a < -0.001f) a = -(1.0f - (1.0f + a) * 1.3f);
-            for (auto& ap : s.disp) ap.a = a;
-            pd += dispDelay (a);
-        }
-
-        s.useScram = scramble > 0.0f;
-        if (s.useScram)
-        {
-            static constexpr float kRatios[2] = { 2.76f, 5.40f };   // bell / plate mode ratios
-            for (int k = 0; k < 2; ++k)
-            {
-                const float theta = w * kRatios[k];
-                s.scram[(size_t) k].set (theta < 0.9f * kPi ? scramble : 0.0f, std::min (theta, 0.9f * kPi));
-                pd += Allpass2::phaseDelay (s.scram[(size_t) k].a1, s.scram[(size_t) k].a2, w);
-            }
-        }
-
         const float t60 = std::max (0.2f, decay) * std::sqrt (130.0f / f);   // higher strings ring shorter
-        s.length = std::max (2.0f, period - pd);
-        s.gain   = std::min (0.9999f, std::pow (10.0f, -3.0f / (t60 * f))
-                                      / (OnePoleLP::magnitude (pole, w) * DelayLine::interpolationMagnitude (s.length, w)));
-
+        float pan;
         if (panByPitch)   // lowest left ... highest right
-            s.pan = highest > lowest ? -0.9f + 1.8f * (midi[i] - lowest) / (highest - lowest) : 0.0f;
+            pan = highest > lowest ? -0.9f + 1.8f * (midi[i] - lowest) / (highest - lowest) : 0.0f;
         else              // alternating sides, widening up the bank
-            s.pan = (i % 2 == 0 ? -1.0f : 1.0f) * (0.25f + 0.6f * (float) (i / 2) / (float) std::max (1, count / 2));
+            pan = (i % 2 == 0 ? -1.0f : 1.0f) * (0.25f + 0.6f * (float) (i / 2) / (float) std::max (1, count / 2));
+        tuneString (i, midi[i], t60, 1.0f, pan);
     }
+}
+
+bool SympatheticBank::setCharacter (float damping, float clang)
+{
+    if (std::fabs (damping - lastDamping) <= 1e-4f && std::fabs (clang - lastClang) <= 1e-4f)
+        return false;
+    lastDamping = damping; lastClang = clang;
+    pole = poleForRate (knob3 (damping, 0.05f, 0.25f, 0.7f), fs);
+    // clang stage 1: stretched partials (dispersion); stage 2: scrambled partials
+    stretch  = ramp (clang, 0.0f, 0.6f);
+    scramble = 0.9f * ramp (clang, 0.3f, 1.0f);
+    return true;
+}
+
+void SympatheticBank::tuneString (int i, float midi, float t60, float inputGain, float pan)
+{
+    if (i < 0 || i >= kMaxStrings) return;
+    auto& s = strings[(size_t) i];
+    tuned[(size_t) i] = midi;
+    const float f = clampf (440.0f * std::exp2 ((midi - 69.0f) / 12.0f), 20.0f, (float) fs * 0.2f);
+    const float w = kTwoPi * f / (float) fs;
+    const float period = (float) fs / f;
+
+    s.loss.p = pole;
+    float pd = OnePoleLP::phaseDelay (pole, w);
+
+    s.useDisp = stretch > 0.0f;
+    if (s.useDisp)
+    {
+        const float fc = f * std::exp2 (lerpf (5.0f, 1.0f, stretch));
+        float a = -(1.0f - std::min (0.9f, kTwoPi * fc / (float) fs)) * std::min (1.0f, stretch * 4.0f);
+        auto dispDelay = [&] (float c) { return 2.0f * Allpass1::phaseDelay (c, w); };
+        while (pd + dispDelay (a) > 0.45f * period && a < -0.001f) a = -(1.0f - (1.0f + a) * 1.3f);
+        for (auto& ap : s.disp) ap.a = a;
+        pd += dispDelay (a);
+    }
+
+    s.useScram = scramble > 0.0f;
+    if (s.useScram)
+    {
+        static constexpr float kRatios[2] = { 2.76f, 5.40f };   // bell / plate mode ratios
+        for (int k = 0; k < 2; ++k)
+        {
+            const float theta = w * kRatios[k];
+            s.scram[(size_t) k].set (theta < 0.9f * kPi ? scramble : 0.0f, std::min (theta, 0.9f * kPi));
+            pd += Allpass2::phaseDelay (s.scram[(size_t) k].a1, s.scram[(size_t) k].a2, w);
+        }
+    }
+
+    s.length = std::max (2.0f, period - pd);
+    s.gain   = std::min (0.9999f, std::pow (10.0f, -3.0f / (std::max (0.01f, t60) * f))
+                                  / (OnePoleLP::magnitude (pole, w) * DelayLine::interpolationMagnitude (s.length, w)));
+    s.inGain = inputGain;
+    s.pan    = pan;
 }
 
 void SympatheticBank::process (const float* in, float* outL, float* outR, int n, float coupling, float outScale, float width)
@@ -121,7 +138,7 @@ void SympatheticBank::process (const float* in, float* outL, float* outR, int n,
             if (s.useDisp)  for (auto& ap : s.disp)  y = ap.process (y);
             if (s.useScram) for (auto& ap : s.scram) y = ap.process (y);
             y *= s.gain;
-            s.delay.push (y + x);
+            s.delay.push (y + x * s.inGain);
             l += y * gl[(size_t) k];
             r += y * gr[(size_t) k];
         }

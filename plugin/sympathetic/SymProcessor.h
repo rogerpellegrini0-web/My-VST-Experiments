@@ -19,7 +19,7 @@ public:
     bool hasEditor() const override { return true; }
 
     const juce::String getName() const override { return JucePlugin_Name; }
-    bool acceptsMidi() const override  { return false; }
+    bool acceptsMidi() const override  { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 1.5 * (double) apvts.getRawParameterValue ("decay")->load(); }
@@ -39,11 +39,15 @@ public:
     static juce::StringArray lowOctaveNames();
     static juce::StringArray octaveCountNames();
     static juce::StringArray layoutNames();
+    static juce::StringArray sourceNames();
+    static juce::StringArray stackNames();
 
     juce::AudioProcessorValueTreeState apvts;
+    std::atomic<int> heldStrings { 0 };   // MIDI mode: strings tuned to held notes (for the editor)
 
 private:
     filament::SymFxParams readParams() const;
+    void handleMidi (const juce::MidiMessage&);
     filament::SympatheticEffect effect;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SymProcessor)

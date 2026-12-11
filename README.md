@@ -195,6 +195,7 @@ the ones tuned to the music ring on as a shimmering halo.
 
 | Control | What it does |
 |---|---|
+| **Source** | *Key / Scale*: the strings are tuned to a key and scale (below). *MIDI Notes*: the notes you play tune the strings (see the next section) |
 | **Key / Tuning** | What the strings are tuned to: Chromatic, Drone (tonic and fifth), Major, Minor, Pentatonic, or Harmonic Series (the overtones of the key note, good for drones) |
 | **Low Octave / Range** | Where the bank starts (C1–C5) and how many octaves it spans (1–4, up to 48 strings) |
 | **Decay / Damping** | How long the strings ring and how quickly their brightness fades |
@@ -206,6 +207,29 @@ the ones tuned to the music ring on as a shimmering halo.
 | **Mix / Output** | Dry/wet balance (use 100 % on a send) and output level |
 
 At Mix 0 the input passes through untouched.
+
+### Playing it from a keyboard (MIDI Notes)
+
+Set **Source** to *MIDI Notes* and the strings follow your keyboard instead of a fixed
+scale. This is a keyboard-played resonator, the idea behind Yamaha's FDSP. Every note you hold
+tunes a string, and the audio on the track excites those strings. A drum loop, a voice, a pad
+or a noisy field recording then rings with the chords you play.
+
+| Control | What it does |
+|---|---|
+| **Per Note** | Strings for each held note: *Unison* (just the note), *+ Octave*, *+ Oct + 5th* (the octave and the twelfth above), or *± Octave* (an octave below and above) |
+| **Release** | How quickly the strings are damped after you let go of a key |
+| **Decay / Damping, Clang, Shimmer, Body, Layout** | Work as in the Key / Scale mode |
+
+- **Velocity** sets how strongly each note's strings pick up the input.
+- The **sustain pedal** (CC64) keeps the strings ringing.
+- **Pitch bend** (±2 semitones) bends them.
+- Released strings stop picking up the input and fade out over the Release time.
+- With no keys held, only the dry signal comes through.
+
+To play it in **Cubase**, insert Filament Sympathetic on the audio track, then create a MIDI
+track and set its **output** to *Filament Sympathetic*. Record-enable or monitor the MIDI
+track and play.
 
 ## Installing on Windows (Cubase)
 

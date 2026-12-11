@@ -33,6 +33,15 @@ public:
     void process (const float* in, float* outL, float* outR, int n, float coupling, float outScale, float width = 1.0f);
 
     int  count() const noexcept { return numStrings; }
+    float stringMidi (int i) const noexcept { return tuned[(size_t) std::min (kMaxStrings - 1, std::max (0, i))]; }
+
+    // ---- per-string control (the MIDI-played mode of the effect) --------------------------
+    // Shared character of all strings; returns true if it changed (the strings then need retuning).
+    bool setCharacter (float damping, float clang);
+    // Tunes string i to `midi` with an absolute T60 of t60 seconds, its own input gain and pan.
+    void tuneString (int i, float midi, float t60, float inputGain, float pan);
+    // Strings [0, n) are processed. Forces the next configure() to retune everything.
+    void setActiveCount (int n) noexcept { numStrings = std::min (kMaxStrings, std::max (0, n)); lastDecay = -1.0f; }
 
 private:
     struct String
@@ -42,7 +51,7 @@ private:
         std::array<Allpass1, 2> disp;   // stretched partials
         std::array<Allpass2, 2> scram;  // scrambled (bell / plate) partials
         bool  useDisp = false, useScram = false;
-        float length = 100.0f, gain = 0.99f, pan = 0.0f;
+        float length = 100.0f, gain = 0.99f, pan = 0.0f, inGain = 1.0f;
     };
 
     double fs = 48000.0;
@@ -51,6 +60,7 @@ private:
     int   numStrings = 0;
     float lastDecay = -1.0f, lastDamping = -1.0f, lastClang = -1.0f;
     int   lastLayout = -1;
+    float pole = 0.5f, stretch = 0.0f, scramble = 0.0f;   // from setCharacter()
     bool  silent = true;
 };
 

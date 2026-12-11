@@ -11,6 +11,9 @@ SymEditor::SymEditor (SymProcessor& p) : AudioProcessorEditor (p), processor (p)
     setLookAndFeel (&lnf);
     lnf.accent = kAccent;
 
+    sections.push_back ({ "SOURCE", { menu ("source", "Source", SymProcessor::sourceNames()),
+                                      menu ("stack", "Per Note", SymProcessor::stackNames()),
+                                      knob ("release", "Release") }, {} });
     sections.push_back ({ "STRINGS", { menu ("key", "Key", SymProcessor::keyNames()),
                                        menu ("tuning", "Tuning", SymProcessor::tuningNames()),
                                        menu ("lowOctave", "Low Octave", SymProcessor::lowOctaveNames()),
@@ -22,11 +25,16 @@ SymEditor::SymEditor (SymProcessor& p) : AudioProcessorEditor (p), processor (p)
                                              knob ("mix", "Mix"), knob ("output", "Output") }, {} });
 
     // the Clang knob is violet, like Filament's Strange knob
-    auto* clang = sections[1].controls[0];
+    midiOnly = { sections[0].controls[1], sections[0].controls[2] };
+    keyOnly  = { sections[1].controls[0], sections[1].controls[1], sections[1].controls[2], sections[1].controls[3] };
+
+    auto* clang = sections[2].controls[0];
     clang->slider->getProperties().set ("accent", (int) kClang.getARGB());
     clang->label.setColour (juce::Label::textColourId, kClang);
 
-    setSize (900, 420);
+    setSize (1040, 420);
+    updateEnabled();
+    startTimerHz (10);
 }
 
 SymEditor::~SymEditor() { setLookAndFeel (nullptr); }
@@ -73,7 +81,18 @@ void SymEditor::paint (juce::Graphics& g)
     g.drawText ("FILAMENT SYMPATHETIC", 20, 26, 420, 30, juce::Justification::centredLeft);
     g.setColour (fui::kDim);
     g.setFont (juce::FontOptions (13.0f));
-    g.drawText ("Sympathetic strings resonating with the input", 20, 58, getWidth() - 40, 18, juce::Justification::centredLeft);
+    const bool midiMode = processor.apvts.getRawParameterValue ("source")->load() > 0.5f;
+    g.drawText (midiMode ? "Strings tuned to the notes you play, resonating with the input"
+                         : "Sympathetic strings resonating with the input", 20, 58, getWidth() - 40, 18, juce::Justification::centredLeft);
+    if (midiMode)
+    {
+        const int held = processor.heldStrings.load (std::memory_order_relaxed);
+        g.setColour (held > 0 ? kAccent : fui::kDim);
+        g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
+        g.drawText (held > 0 ? "MIDI: " + juce::String (held) + (held == 1 ? " string held" : " strings held")
+                             : juce::String ("MIDI: play notes to tune the strings"),
+                    getWidth() - 340, 32, 320, 18, juce::Justification::centredRight);
+    }
 
     for (auto& s : sections)
     {
@@ -85,6 +104,31 @@ void SymEditor::paint (juce::Graphics& g)
     }
 }
 
+void SymEditor::timerCallback()
+{
+    updateEnabled();
+    const int held = processor.heldStrings.load (std::memory_order_relaxed);
+    if (held != lastHeld) { lastHeld = held; repaint (getWidth() - 360, 28, 360, 26); }
+}
+
+void SymEditor::updateEnabled()
+{
+    const int source = processor.apvts.getRawParameterValue ("source")->load() > 0.5f ? 1 : 0;
+    if (source == lastSource) return;
+    lastSource = source;
+    auto enable = [] (Control* c, bool on)
+    {
+        if (c->slider != nullptr) c->slider->setEnabled (on);
+        if (c->combo != nullptr)  c->combo->setEnabled (on);
+        c->label.setAlpha (on ? 1.0f : 0.4f);
+        if (c->slider != nullptr) c->slider->setAlpha (on ? 1.0f : 0.4f);
+        if (c->combo != nullptr)  c->combo->setAlpha (on ? 1.0f : 0.4f);
+    };
+    for (auto* c : keyOnly)  enable (c, source == 0);
+    for (auto* c : midiOnly) enable (c, source == 1);
+    repaint();
+}
+
 void SymEditor::resized()
 {
     auto area = getLocalBounds().reduced (16, 0).withTrimmedTop (84).withTrimmedBottom (16);
@@ -93,11 +137,15 @@ void SymEditor::resized()
     area.removeFromTop (gap);
     auto row2 = area;
 
-    sections[0].bounds = row1;
-    const int cells2 = (int) (sections[1].controls.size() + sections[2].controls.size());
-    sections[1].bounds = row2.removeFromLeft ((row2.getWidth() - gap) * (int) sections[1].controls.size() / cells2);
-    row2.removeFromLeft (gap);
-    sections[2].bounds = row2;
+    auto split = [gap] (juce::Rectangle<int>& row, Section& a, Section& b)
+    {
+        const int cells = (int) (a.controls.size() + b.controls.size());
+        a.bounds = row.removeFromLeft ((row.getWidth() - gap) * (int) a.controls.size() / cells);
+        row.removeFromLeft (gap);
+        b.bounds = row;
+    };
+    split (row1, sections[0], sections[1]);
+    split (row2, sections[2], sections[3]);
 
     for (auto& s : sections)
     {
