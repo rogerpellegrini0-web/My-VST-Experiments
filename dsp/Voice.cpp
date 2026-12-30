@@ -446,6 +446,8 @@ void Voice::setupExciter (const Params& p, float f, float period)
             if (firstControl) { dJ = target; dJStep = 0.0f; }
             else              dJStep = (target - dJ) / (float) kControlBlock;
             shapeA    = knob3 (p.tone, 0.3f, 0.5f, 0.7f);           // jet reflection
+            // the horn's bright bore keeps a weakly coupled jet flipping between a soft and a loud state
+            if (resonator == Resonator::Horn) shapeA *= 1.5f;
             maxDrive  = knob3 (p.pressure, 0.8f, 1.1f, 1.5f) * (0.85f + 0.15f * amp);
             noiseGain = p.noise * 0.75f;
             break;
@@ -469,6 +471,7 @@ float Voice::setupResonator (const Params& p, float f, float w, float period)
         case Resonator::ConicalTube:     pole = knob3 (damping, 0.05f, 0.42f, 0.8f); break;
         case Resonator::OpenTube:        pole = knob3 (damping, 0.4f, 0.65f, 0.85f); break;
         case Resonator::Horn:            pole = exciter == Exciter::Bow ? knob3 (damping, 0.1f, 0.3f, 0.7f)
+                                              : exciter == Exciter::Jet ? knob3 (damping, 0.2f, 0.45f, 0.75f)
                                                                             : knob3 (damping, 0.05f, 0.2f, 0.7f);  break;
         default: break;   // Drum, Bell, Gong
     }
@@ -630,7 +633,8 @@ void Voice::updateControl (const Params& p, const VoiceMod& mod, int chunk)
     if (exciter == Exciter::Jet)
     {
         const float jr    = knob3 (p.shape, 0.44f, 0.5f, 0.56f);
-        const float cents = -778.0f * (jr - 0.5064f) + 2.7f * std::log2 (f / 110.0f);
+        const float cents = -778.0f * (jr - 0.5064f) + 2.7f * std::log2 (f / 110.0f)
+                          - (resonator == Resonator::Horn ? 2.0f + 2.0f * std::log2 (f / 55.0f) : 0.0f);
         boreScale = std::exp2 (cents / 1200.0f);
     }
     else if (exciter == Exciter::Lips)
@@ -778,7 +782,8 @@ void Voice::updateControl (const Params& p, const VoiceMod& mod, int chunk)
     if (resonator == Resonator::Horn)
     {
         const float blow = clampf (targetDrive / 0.6f, 0.0f, 1.6f);   // ~1 = full velocity, mid breath knob
-        brassShelf = 2.8f * blow * blow;
+        // an air jet's breath is on another scale: it would always be at the top
+        brassShelf = (exciter == Exciter::Jet ? 0.28f : 2.8f) * blow * blow;
     }
     else brassShelf = 0.0f;
     exprAmp = clampf (expr / 0.25f, 0.0f, 1.0f);
@@ -1020,7 +1025,9 @@ void Voice::renderSamples (float* out, int n) noexcept
             case Resonator::ConicalTube:     out[i] = x + d;             break;   // pressure at reed
             case Resonator::CylindricalTube:
             case Resonator::OpenTube:        out[i] = rawFar;            break;
-            case Resonator::Horn:            out[i] = rawFar - reflFar;  break;   // transmitted through the bell
+            // what gets out through the bell; for a jet the wave in the bore, as from a flute, since
+            // the difference exaggerates every small change in its waveform
+            case Resonator::Horn:            out[i] = exciter == Exciter::Jet ? rawFar : rawFar - reflFar;  break;
             default: break;
         }
     }
