@@ -46,7 +46,7 @@ namespace
     constexpr float kComboGain[kNumExciters][kNumResonators] = {
         //  String  CylTube  ConTube  OpenTube  Horn     Drum     Bell     Gong
         {   3.78f,  5.22f,   2.09f,   7.32f,    6.93f,   1.4f,    2.6f,    1.4f },   // Pluck
-        {   0.82f,  1.59f,   0.77f,   0.80f,    8.00f,   2.07f,   1.41f,   2.1f },   // Bow
+        {   0.82f,  1.59f,   0.77f,   0.80f,    1.00f,   2.07f,   1.41f,   2.1f },   // Bow
         {   0.51f,  0.58f,   0.35f,   0.79f,    0.70f,   0.64f,   0.54f,   0.62f },   // Reed
         {   0.40f,  1.23f,   0.38f,   0.83f,    4.28f,   0.88f,   0.65f,   0.68f },   // Lips
         {   0.26f,  0.24f,   0.16f,   0.25f,    0.25f,   0.17f,   0.17f,   0.17f },   // Jet
@@ -468,7 +468,8 @@ float Voice::setupResonator (const Params& p, float f, float w, float period)
         case Resonator::CylindricalTube: pole = knob3 (damping, 0.05f, 0.3f, 0.75f); break;
         case Resonator::ConicalTube:     pole = knob3 (damping, 0.05f, 0.42f, 0.8f); break;
         case Resonator::OpenTube:        pole = knob3 (damping, 0.4f, 0.65f, 0.85f); break;
-        case Resonator::Horn:            pole = knob3 (damping, 0.05f, 0.2f, 0.7f);  break;
+        case Resonator::Horn:            pole = exciter == Exciter::Bow ? knob3 (damping, 0.1f, 0.3f, 0.7f)
+                                                                            : knob3 (damping, 0.05f, 0.2f, 0.7f);  break;
         default: break;   // Drum, Bell, Gong
     }
     pole = poleForRate (pole, fs);
@@ -561,7 +562,9 @@ float Voice::setupResonator (const Params& p, float f, float w, float period)
             const bool perHalf = exciter == Exciter::Lips;
             // In the two-period horn the in-loop high-pass tracks the note, weakening the
             // "pedal" mode an octave below so low notes don't fall into it.
-            loopDc.setup (fs, exciter == Exciter::Lips ? 0.35f * f : 5.0f);
+            // A bow needs the subsonic drift gone too: it sticks to it instead of slipping once
+            // per cycle, and the horn doesn't speak.
+            loopDc.setup (fs, exciter == Exciter::Lips ? 0.35f * f : exciter == Exciter::Bow ? 12.0f + 0.015f * f : 5.0f);
             targetA = std::max (2.0f, (perHalf ? 2.0f : 1.0f) * period - pd);
             break;
         }

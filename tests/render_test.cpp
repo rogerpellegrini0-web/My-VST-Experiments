@@ -949,6 +949,22 @@ int main (int argc, char** argv)
         std::printf ("  40 pairings, three intervals: %.1f .. %.1f dB\n", lo, hi);
         check (fin && lo > -40.0 && hi < -3.0, "every pairing sounds and stays under control");
 
+        // Bow + Horn once had two states, a hiss and a tone 10 dB louder, and jumped between them
+        {
+            double low = 99, high = -99, top = 0, off = 0;
+            for (int note : { 45, 50, 57, 62, 69 }) for (float force : { 0.2f, 0.5f, 0.8f }) for (int mode = 0; mode < 3; ++mode)
+            {
+                Params p = setup (1, 4); p.pressure = force;
+                if (mode == 0) p.exSample = 0;
+                const auto in = saw (note + (mode == 2 ? 7.0 : 0.0), 0.4f, 0.0, 9.0, 1.5);
+                const auto x = play (p, &in, { { 0, note, true } }, 1.5, 512);
+                const double l = db (x, 0.6, 1.5); low = std::min (low, l); high = std::max (high, l); top = std::max (top, (double) peakOf (x));
+                if (mode == 0) off = std::max (off, std::fabs (1200.0 * std::log2 (estimatePitch (x.data() + 40000, 16000, fs) / (440.0 * std::exp2 ((note - 69) / 12.0)))));
+            }
+            std::printf ("  Bow + Horn, alone and with Live Input: %.1f .. %.1f dB, peak %.2f, tuning within %.0f cents\n", low, high, top, off);
+            check (high - low < 11.0 && high < -12.0 && top < 0.9 && off < 12.0, "Bow + Horn: speaks in tune, no loudness jump");
+        }
+
         // a key held while the other track is still silent
         {
             const auto late = saw (50, 0.3f, 1.5, 9.0, 3.0);
