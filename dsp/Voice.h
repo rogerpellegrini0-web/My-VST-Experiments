@@ -1,6 +1,7 @@
 // Filament - waveguide physical modeling synth
 #pragma once
 
+#include "Drift.h"
 #include "DspUtils.h"
 #include "ExciterSamples.h"
 #include "Params.h"
@@ -25,7 +26,7 @@ struct VoiceMod
 class Voice
 {
 public:
-    void prepare (double sampleRate, uint32_t noiseSeed);
+    void prepare (double sampleRate, uint32_t noiseSeed, uint32_t driftSeed);
     void setSampleLibrary (const ExciterSampleLibrary* lib) noexcept { library = lib; }
 
     void start (int note, float velocity, const Params& p);
@@ -60,6 +61,8 @@ private:
     float excite (float incoming) noexcept;
     void startSample (const Params& p);
     float sampleTick() noexcept;
+    void varyNote (const Params& p) noexcept;
+    void updateDrift (const Params& p, int chunk) noexcept;
     void renderSamples (float* out, int n) noexcept;
 
     double    fs = 48000.0;
@@ -156,6 +159,16 @@ private:
 
     // modulation
     float vibPhase = 0.0f;
+
+    // Drift (see updateDrift): every value is 0 when Drift is 0
+    enum { kDriftPitch, kDriftTone, kDriftForce, kDriftPosition, kDriftLevel, kDriftVibrato, kNumDrifts };
+    std::array<DriftSource, kNumDrifts> driftSources;
+    float driftAmt = 0.0f;                                         // smoothed knob
+    float notePitch = 0.0f, noteTone = 0.0f, notePos = 0.0f;       // this note's own offsets (-1..1)
+    float noteLevel = 0.0f;
+    float notePitchS = 0.0f, noteToneS = 0.0f, notePosS = 0.0f, noteLevelS = 0.0f;   // smoothed
+    float driftCents = 0.0f, driftDamping = 0.0f, driftForce = 0.0f, driftPos = 0.0f, driftVib = 0.0f;
+    float driftGain = 1.0f, driftGainTarget = 1.0f;
 
     // envelope follower for voice-end detection / stealing
     float level = 0.0f;

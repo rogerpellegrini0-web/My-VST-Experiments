@@ -115,6 +115,8 @@ private:
         std::atomic<float>* release {};
         std::atomic<float>* vibRate {};
         std::atomic<float>* vibDepth {};
+        std::atomic<float>* drift {};
+        std::atomic<float>* driftRate {};
         std::atomic<float>* bendRange {};
         std::atomic<float>* velSens {};
         std::atomic<float>* voiceMode {};

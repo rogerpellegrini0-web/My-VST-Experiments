@@ -32,17 +32,18 @@ void BodyResonator::prepare (double sampleRate)
     reset();
 }
 
-void BodyResonator::setSize (float size01)
+void BodyResonator::setSize (float size01, float driftL, float driftR)
 {
-    if (std::fabs (size01 - currentSize) < 1e-4f) return;
-    currentSize = size01;
+    if (std::fabs (size01 - currentSize) < 1e-4f && std::fabs (driftL - currentL) < 1e-5f && std::fabs (driftR - currentR) < 1e-5f) return;
+    currentSize = size01; currentL = driftL; currentR = driftR;
+    const float moveL = std::exp2 (driftL), moveR = std::exp2 (driftR);
     const float scale = std::exp2 (lerpf (1.0f, -1.0f, clampf (size01, 0.0f, 1.0f)));  // bigger = lower
     for (int i = 0; i < kModes; ++i)
     {
         const auto& m = kBodyModes[i];
         const float detune = (i % 2 == 0) ? 1.03f : 0.97f;
-        left[(size_t) i] .setup (fs, m.freq * scale, m.q);
-        right[(size_t) i].setup (fs, m.freq * scale * detune, m.q);
+        left[(size_t) i] .setup (fs, m.freq * scale * moveL, m.q);
+        right[(size_t) i].setup (fs, m.freq * scale * detune * moveR, m.q);
         gains[(size_t) i] = m.gain;
     }
 }
@@ -125,10 +126,12 @@ void Engine::prepare (double sampleRate, int maxBlockSize)
 {
     fs = sampleRate;
     samples.build (fs);
-    uint32_t seed = 12345u;
+    uint32_t noiseSeed = 12345u, voiceDrift = driftSeed;
+    bodyDriftL.seed (driftSeed + 0x51ED270Bu);
+    bodyDriftR.seed (driftSeed + 0x2545F491u);
     for (auto& v : voices)
     {
-        v.prepare (fs, seed += 0x9E3779B9u);
+        v.prepare (fs, noiseSeed += 0x9E3779B9u, voiceDrift += 0x9E3779B9u);
         v.setSampleLibrary (&samples);
     }
     mono.assign ((size_t) std::max (1, maxBlockSize), 0.0f);
@@ -366,8 +369,21 @@ void Engine::render (float* left, float* right, int numSamples)
         for (int i = 0; i < numSamples; ++i)
             mono[(size_t) i] += 0.5f * (symL[(size_t) i] + symR[(size_t) i]);
 
-    body.setSize (params.bodySize);
-    body.process (mono.data(), left, right, numSamples, clampf (params.bodyMix, 0.0f, 1.0f));
+    // Drift: the body's resonances wander a little, separately on each side, which moves the
+    // phase between left and right
+    const float drift = clampf (params.drift, 0.0f, 1.0f), bodyMix = clampf (params.bodyMix, 0.0f, 1.0f);
+    for (int pos = 0; pos < numSamples;)
+    {
+        const int n = drift > 0.0f ? std::min (64, numSamples - pos) : numSamples - pos;
+        if (drift > 0.0f)
+        {
+            const float dt = (float) n / (float) fs * driftRateScale (params.driftRate);
+            body.setSize (params.bodySize, 0.05f * drift * bodyDriftL.advance (dt), 0.05f * drift * bodyDriftR.advance (dt));
+        }
+        else body.setSize (params.bodySize);
+        body.process (mono.data() + pos, left + pos, right + pos, n, bodyMix);
+        pos += n;
+    }
 
     if (symMix > 0.0f)
         for (int i = 0; i < numSamples; ++i)

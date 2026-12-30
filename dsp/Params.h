@@ -70,6 +70,11 @@ struct Params
     float velocitySens = 0.7f;  // 0..1
     float velToBite    = 0.0f;  // 0..1: how much velocity scales Bite (and quickens the attack)
 
+    // Drift: small random movement of pitch, tone, playing force, excitation point, level and
+    // body, plus note-to-note variation. Different in every voice and every plugin instance.
+    float drift        = 0.0f;  // 0..1, 0 = perfectly steady
+    float driftRate    = 0.5f;  // 0..1: slow ... nervous
+
     // Playing
     VoiceMode voiceMode = VoiceMode::Poly;
     int   polyVoices   = 16;    // voices available in Poly mode (16, 32 or 64)

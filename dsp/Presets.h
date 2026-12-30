@@ -5,6 +5,7 @@
 
 #include "Params.h"
 
+#include <string>
 #include <vector>
 
 namespace filament
@@ -352,6 +353,26 @@ inline std::vector<Preset> factoryPresets()
         p.exSample = 5; p.exSampleLevel = 0.8f;          // metal tap
         p.strange = 0.2f; p.symMix = 0.4f; p.symTuning = 2; p.symDecay = 8.0f;
         p.bodyMix = 0.25f; p.bodySize = 0.6f; });
+
+    // ------------------------------------------------------------------ Living
+    // Realistic presets with Drift: layer two or more copies for a natural ensemble.
+    auto living = [&list] (const char* base, const char* name, float drift, float rate)
+    {
+        for (size_t i = 0; i < list.size(); ++i)
+            if (std::string (list[i].name) == base)
+            {
+                Params p = list[i].params;
+                p.drift = drift; p.driftRate = rate;
+                list.push_back ({ "Living", name, p });
+                return;
+            }
+    };
+    living ("Commuted Guitar", "Living Guitar", 0.55f, 0.45f);
+    living ("Violin",          "Living Violin", 0.6f,  0.55f);
+    living ("Cello",           "Living Cello",  0.6f,  0.5f);
+    living ("Flute",           "Living Flute",  0.6f,  0.55f);
+    living ("Alto Sax",        "Living Sax",    0.55f, 0.5f);
+    living ("French Horn",     "Living Horn",   0.5f,  0.4f);
 
     return list;
 }

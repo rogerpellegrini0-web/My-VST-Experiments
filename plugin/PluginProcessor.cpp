@@ -94,6 +94,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout FilamentProcessor::createLay
 
     l.add (std::make_unique<APF> (id ("vibRate"),   "Vibrato Rate",  juce::NormalisableRange<float> (0.5f, 10.0f), 5.0f, withSuffix (" Hz", 1)));
     l.add (std::make_unique<APF> (id ("vibDepth"),  "Vibrato Depth", juce::NormalisableRange<float> (0, 1), 0.15f, percent()));
+    l.add (std::make_unique<APF> (id ("drift"),     "Drift",         juce::NormalisableRange<float> (0, 1), 0.0f, percent()));
+    l.add (std::make_unique<APF> (id ("driftRate"), "Drift Rate",    juce::NormalisableRange<float> (0, 1), 0.5f,
+                                  juce::AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int)
+                                  { return "x " + juce::String (filament::driftRateScale (v), 2); })));
     l.add (std::make_unique<APF> (id ("bendRange"), "Bend Range",    juce::NormalisableRange<float> (0, 24, 1), 2.0f, withSuffix (" st", 0)));
     l.add (std::make_unique<APF> (id ("velSens"),   "Velocity Sens", juce::NormalisableRange<float> (0, 1), 0.7f, percent()));
 
@@ -152,6 +156,8 @@ FilamentProcessor::FilamentProcessor()
     raw.release   = p ("release");
     raw.vibRate   = p ("vibRate");
     raw.vibDepth  = p ("vibDepth");
+    raw.drift     = p ("drift");
+    raw.driftRate = p ("driftRate");
     raw.bendRange = p ("bendRange");
     raw.velSens   = p ("velSens");
     raw.voiceMode = p ("voiceMode");
@@ -172,6 +178,14 @@ FilamentProcessor::FilamentProcessor()
     raw.bodyMix   = p ("bodyMix");
     raw.bodySize  = p ("bodySize");
     raw.level     = p ("level");
+
+    // Every instance drifts differently, so copies playing the same part sound like several
+    // players. The counter separates instances created at the same moment. (Not saved: a
+    // duplicated track must not duplicate the movement.)
+    static std::atomic<uint32_t> instances { 0 };
+    engine.setDriftSeed ((uint32_t) juce::Random::getSystemRandom().nextInt()
+                         ^ (uint32_t) juce::Time::getHighResolutionTicks()
+                         ^ (++instances * 0x9E3779B9u));
 
     for (auto* param : getParameters())
         if (auto* withId = dynamic_cast<juce::AudioProcessorParameterWithID*> (param))
@@ -233,6 +247,8 @@ void FilamentProcessor::applyPreset (int index)
     setParam ("release",     p.release);
     setParam ("vibRate",     p.vibratoRate);
     setParam ("vibDepth",    p.vibratoDepth);
+    setParam ("drift",       p.drift);
+    setParam ("driftRate",   p.driftRate);
     setParam ("bendRange",   p.bendRange);
     setParam ("velSens",     p.velocitySens);
     setParam ("voiceMode",   (float) voiceModeIndex (p.voiceMode, p.polyVoices));
@@ -328,6 +344,8 @@ filament::Params FilamentProcessor::readParams() const
     p.release      = raw.release->load();
     p.vibratoRate  = raw.vibRate->load();
     p.vibratoDepth = raw.vibDepth->load();
+    p.drift        = raw.drift->load();
+    p.driftRate    = raw.driftRate->load();
     p.bendRange    = raw.bendRange->load();
     p.velocitySens = raw.velSens->load();
     {

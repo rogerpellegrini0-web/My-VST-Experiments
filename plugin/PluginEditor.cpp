@@ -131,6 +131,7 @@ FilamentEditor::FilamentEditor (FilamentProcessor& p)
 
     sections.push_back ({ "BODY / OUT", { make ("bodyMix", "Body Mix"), make ("bodySize", "Body Size"),
                                           make ("level", "Level") }, {} });
+    sections.push_back ({ "DRIFT", { make ("drift", "Drift"), make ("driftRate", "Rate") }, {} });
 
     modeBox.addItemList (FilamentProcessor::voiceModeNames(), 1);
     addAndMakeVisible (modeBox);
@@ -375,9 +376,9 @@ void FilamentEditor::resized()
     };
     layoutRow (row1, { &sections[0], &sections[1] });
     layoutRow (row2, { &sections[2], &sections[3] });
-    // 4: sampled exciter, 5: vibrato, 6: strange, 7: sympathetic, 8: body / out
+    // 4: sampled exciter, 5: vibrato, 6: strange, 7: sympathetic, 8: body / out, 9: drift
     layoutRow (row3, { &sections[4], &sections[5], &sections[6] });
-    layoutRow (row4, { &sections[7], &sections[8] });
+    layoutRow (row4, { &sections[9], &sections[7], &sections[8] });
 
     for (auto& s : sections)
     {

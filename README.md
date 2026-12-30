@@ -48,7 +48,7 @@ All pairings share these stages:
 
 ## Presets
 
-The preset menu at the top of the window (with ◀ ▶ to step through) has 44 factory sounds.
+The preset menu at the top of the window (with ◀ ▶ to step through) has 50 factory sounds.
 A `*` after the name means you've changed something since loading it. Your own
 sounds are saved with the Cubase project, and you can store them with Cubase's own preset
 save (the disk icon in the plugin window), which writes a `.vstpreset` file.
@@ -59,6 +59,7 @@ save (the disk icon in the plugin window), which writes a `.vstpreset` file.
 | **Hybrid** | Bowed Cone, Reed Fiddle, Plucked Horn, Brass Strings, Air Clarinet, Kazoo Reed |
 | **Strange** | Bell Garden, Gong Bloom, Underwater Plates, Glass Bow, Bowed Metal, E-Bow Drone, Brass Scream, Sax Growler, Broken Bugle, Chaos Choir, Jawari Halo, Buzz Reed Drone |
 | **Sampled** | Commuted Guitar, Felt Piano, Rosin Violin, Slap Sax, Chiff Flute, Mallet Pipes, Tin Harp (see *Sampled exciters* below) |
+| **Living** | Living Guitar, Living Violin, Living Cello, Living Flute, Living Sax, Living Horn (see *Drift* below) |
 
 The Sitar, Sarangi and Santoor use sympathetic strings tuned to C. Set *Key* to the key
 of your music. The Sitar plays in Legato mode, so overlapping notes slide (meend).
@@ -107,6 +108,12 @@ build applies it automatically.
 | | | | | 42 | Chiff Flute |
 | | | | | 43 | Mallet Pipes |
 | | | | | 44 | Tin Harp |
+| | | | | 45 | Living Guitar |
+| | | | | 46 | Living Violin |
+| | | | | 47 | Living Cello |
+| | | | | 48 | Living Flute |
+| | | | | 49 | Living Sax |
+| | | | | 50 | Living Horn |
 
 ## Playing it from a keyboard
 
@@ -164,6 +171,31 @@ out low strings left to high strings right.
 - **Key** and **Tuning** (chromatic, drone on tonic and fifth, major, minor, pentatonic)
   set what they're tuned to. Set the key to the key of the music.
 - **Mix** sets how loud the halo is (0 % = off), and **Decay** how long it rings.
+
+## Drift
+
+A real player and a real instrument are never perfectly steady. The **DRIFT** panel adds
+small, smooth random movement: a slow wander, a medium wobble and a tiny fast flutter. The
+timing is irregular, so it never repeats the way an LFO does.
+
+| Control | What it does |
+|---|---|
+| **Drift** | The amount. Around 30 % is subtle, 50–60 % is lively, 100 % is loose and wayward. At 0 Filament is perfectly steady |
+| **Rate** | From four times slower (sleepy) to four times faster (nervous) |
+
+- **Within a note**, the pitch wanders by a few cents, along with brightness, bow or breath
+  pressure, bow position, level, and the speed and depth of the vibrato. The body
+  resonances move separately on the left and right.
+- **From note to note**, tuning, brightness, playing position and strength vary slightly, so
+  repeated notes are never identical.
+- **Every copy of Filament moves differently.** Give two or more tracks the same part and
+  they beat and chorus like separate players. Pan them apart for a wide ensemble.
+
+With Drift above 0, every playback and every export is slightly different, like another take.
+Freeze or bounce the track to keep one. The random movement isn't saved with the project.
+
+The air jet on a string or conical tube sits between several overtones, and Drift can tip a
+long note from one to another.
 
 ## Sampled exciters
 

@@ -1,6 +1,7 @@
 // Filament - waveguide physical modeling synth
 #pragma once
 
+#include "Drift.h"
 #include "Sympathetic.h"
 #include "Voice.h"
 
@@ -16,14 +17,15 @@ class BodyResonator
 {
 public:
     void prepare (double sampleRate);
-    void setSize (float size01);
+    // driftL / driftR: small offsets of the modes on each side, in octaves
+    void setSize (float size01, float driftL = 0.0f, float driftR = 0.0f);
     void reset();
     void process (const float* in, float* outL, float* outR, int n, float mix);
 
 private:
     static constexpr int kModes = 9;
     double fs = 48000.0;
-    float  currentSize = -1.0f;
+    float  currentSize = -1.0f, currentL = 0.0f, currentR = 0.0f;
     std::array<BandPass, kModes> left, right;
     std::array<float, kModes> gains {};
 };
@@ -55,6 +57,10 @@ class Engine
 public:
     static constexpr int kMaxVoices = 64;   // Poly uses params.polyVoices of these
 
+    // Seed of Drift; takes effect at the next prepare(). Give every plugin instance its own,
+    // so copies playing the same part never move in step. With Drift at 0 it has no effect:
+    // the engine is then fully repeatable.
+    void setDriftSeed (uint32_t s) noexcept { driftSeed = s; }
     void prepare (double sampleRate, int maxBlockSize);
     void reset();
     void setParams (const Params& p) noexcept;
@@ -107,6 +113,8 @@ private:
     BodyResonator body;
     DCBlocker dcL, dcR;
     float gain = 0.5f;
+    uint32_t driftSeed = 12345u;
+    DriftSource bodyDriftL, bodyDriftR;
 };
 
 } // namespace filament

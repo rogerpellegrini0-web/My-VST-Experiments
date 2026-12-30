@@ -56,7 +56,7 @@ namespace
     constexpr float kSampleDriveGain[kNumExciters] = { 0.0f, 9.0f, 4.0f, 4.0f, 4.0f };   // Pluck uses kSamplePluckGain
 }
 
-void Voice::prepare (double sampleRate, uint32_t noiseSeed)
+void Voice::prepare (double sampleRate, uint32_t noiseSeed, uint32_t driftSeed)
 {
     fs = sampleRate;
     const int maxDelay = (int) (2.0 * fs / 20.0) + 64;   // horn loop is two periods of 20 Hz
@@ -71,6 +71,8 @@ void Voice::prepare (double sampleRate, uint32_t noiseSeed)
     brassHp.setup (fs, 1200.0f);
     memCoef = (float) (1.0 / (0.02 * fs));
     noise.seed (noiseSeed);
+    for (int k = 0; k < kNumDrifts; ++k)
+        driftSources[(size_t) k].seed (driftSeed + 0x6D2B79F5u * (uint32_t) (k + 1));
     reset();
 }
 
@@ -119,6 +121,14 @@ void Voice::start (int newNote, float vel, const Params& p)
     memRms = 0.0f; memHp.reset();
     samplesSinceStart = 0;
     vibPhase = 0.0f;
+    varyNote (p);
+    // vibrato otherwise always starts at the same point: copies would swing in step
+    // and give this copy its own bow / breath noise
+    if (p.drift > 0.0f)
+    {
+        vibPhase = kPi * (1.0f + driftSources[kDriftVibrato].random()) * std::min (1.0f, 4.0f * p.drift);
+        noise.seed ((uint32_t) (int32_t) (driftSources[kDriftForce].random() * 2.0e9f) ^ 0x9E3779B9u);
+    }
 
     reflSign  = resonator == Resonator::CylindricalTube ? -1.0f : 1.0f;
     useLoopDc = resonator == Resonator::OpenTube || resonator == Resonator::Horn;
@@ -131,6 +141,50 @@ void Voice::start (int newNote, float vel, const Params& p)
     if (exciter == Exciter::Pluck)
         buildPluckExcitation (vel, p);
     startSample (p);
+}
+
+// Drift, note to note: no two notes start with quite the same tuning, tone, playing position
+// and strength.
+void Voice::varyNote (const Params& p) noexcept
+{
+    if (p.drift <= 0.0f) return;   // (offsets are scaled by Drift, so stale ones do no harm)
+    notePitch = driftSources[kDriftPitch].random();
+    noteTone  = driftSources[kDriftTone].random();
+    notePos   = driftSources[kDriftPosition].random();
+    noteLevel = driftSources[kDriftLevel].random();
+}
+
+// Drift, within the note: the ranges are for Drift at 100 %. The movement spends most of its
+// time well inside them.
+void Voice::updateDrift (const Params& p, int chunk) noexcept
+{
+    const float target = clampf (p.drift, 0.0f, 1.0f);
+    if (firstControl) driftAmt = target;
+    else              driftAmt += (target - driftAmt) * (1.0f - std::exp (-(float) chunk / (0.03f * (float) fs)));
+    if (target <= 0.0f && driftAmt < 1e-4f)
+    {
+        driftAmt = driftCents = driftDamping = driftForce = driftPos = driftVib = 0.0f;
+        driftGainTarget = 1.0f;
+        if (firstControl) driftGain = 1.0f;
+        return;
+    }
+
+    // a re-struck note moves to its new offsets quickly but without a jump
+    const float k = firstControl ? 1.0f : 1.0f - std::exp (-(float) chunk / (0.01f * (float) fs));
+    notePitchS += k * (notePitch - notePitchS);
+    noteToneS  += k * (noteTone  - noteToneS);
+    notePosS   += k * (notePos   - notePosS);
+    noteLevelS += k * (noteLevel - noteLevelS);
+
+    const float dt = (float) chunk / (float) fs * driftRateScale (p.driftRate);
+    auto move = [&] (int source) { return driftSources[(size_t) source].advance (dt); };
+    driftCents   = driftAmt * (10.0f * move (kDriftPitch)    + 4.0f  * notePitchS);
+    driftDamping = driftAmt * (0.16f * move (kDriftTone)     + 0.08f * noteToneS);
+    driftForce   = driftAmt *  0.12f * move (kDriftForce);
+    driftPos     = driftAmt * (0.10f * move (kDriftPosition) + 0.10f * notePosS);
+    driftVib     = driftAmt *  0.5f  * move (kDriftVibrato);
+    driftGainTarget = std::exp2 (driftAmt * (0.30f * move (kDriftLevel) + 0.15f * noteLevelS));   // about +-2.7 dB
+    if (firstControl) driftGain = driftGainTarget;
 }
 
 void Voice::startSample (const Params& p)
@@ -173,6 +227,7 @@ void Voice::retrigger (float vel, const Params& p)
     velocity = vel;
     amp  = velocityToAmp (vel, p);
     gate = true;
+    varyNote (p);
     startSample (p);
     if (exciter == Exciter::Pluck)
         buildPluckExcitation (vel, p);   // re-pluck on top of the still-ringing resonator
@@ -217,14 +272,14 @@ void Voice::buildPluckExcitation (float vel, const Params& p)
     const int   maxLen = (int) excitation.size() / 2 - 4;
     const int   L      = std::max (4, std::min (maxLen, (int) std::lround (period)));
 
-    const float hard  = clampf (p.tone * (0.55f + 0.6f * vel), 0.0f, 1.0f);
+    const float hard  = clampf (p.tone * (0.55f + 0.6f * vel) * (1.0f - 0.2f * p.drift * noteTone), 0.0f, 1.0f);
     const float nz    = clampf (p.noise, 0.0f, 1.0f);
     const int   W     = std::max (2, (int) ((1.0f - hard) * (1.0f - hard) * (float) L * 0.5f) + 2);
 
     // On a two-segment resonator the pick position comes for free (the burst is injected at
     // the excitation point and travels both ways). Single-segment tubes are driven at their
     // end, so the position comb is applied to the burst instead.
-    const int P   = twoSegment ? 0 : std::max (1, (int) std::lround (knob3 (p.position, 0.03f, 0.13f, 0.5f) * (float) L));
+    const int P   = twoSegment ? 0 : std::max (1, (int) std::lround (knob3 (clampf (p.position + 0.1f * p.drift * notePos, 0.0f, 1.0f), 0.03f, 0.13f, 0.5f) * (float) L));
     const int len = std::min ((int) excitation.size() - 1, std::max (L, W) + P);
 
     float* raw = scratch.data();
@@ -328,17 +383,19 @@ void Voice::setupExciter (const Params& p, float f, float period)
 float Voice::setupResonator (const Params& p, float f, float w, float period)
 {
     const bool passive = exciter == Exciter::Pluck;
+    const float damping  = clampf (p.damping  + driftDamping, 0.0f, 1.0f);
+    const float position = clampf (p.position + driftPos,     0.0f, 1.0f);
 
     // --- loss filter
     float pole = 0.0f;
     switch (resonator)
     {
-        case Resonator::String:          pole = passive ? knob3 (p.damping, 0.02f, 0.3f, 0.8f)
-                                                        : knob3 (p.damping, 0.3f, 0.6f, 0.88f); break;
-        case Resonator::CylindricalTube: pole = knob3 (p.damping, 0.05f, 0.3f, 0.75f); break;
-        case Resonator::ConicalTube:     pole = knob3 (p.damping, 0.05f, 0.42f, 0.8f); break;
-        case Resonator::OpenTube:        pole = knob3 (p.damping, 0.4f, 0.65f, 0.85f); break;
-        case Resonator::Horn:            pole = knob3 (p.damping, 0.05f, 0.2f, 0.7f);  break;
+        case Resonator::String:          pole = passive ? knob3 (damping, 0.02f, 0.3f, 0.8f)
+                                                        : knob3 (damping, 0.3f, 0.6f, 0.88f); break;
+        case Resonator::CylindricalTube: pole = knob3 (damping, 0.05f, 0.3f, 0.75f); break;
+        case Resonator::ConicalTube:     pole = knob3 (damping, 0.05f, 0.42f, 0.8f); break;
+        case Resonator::OpenTube:        pole = knob3 (damping, 0.4f, 0.65f, 0.85f); break;
+        case Resonator::Horn:            pole = knob3 (damping, 0.05f, 0.2f, 0.7f);  break;
     }
     pole = poleForRate (pole, fs);
 
@@ -404,8 +461,8 @@ float Voice::setupResonator (const Params& p, float f, float w, float period)
             // +0.25 samples compensates the slight sharpening of the stick-slip bow junction.
             const float total = period - pd + (exciter == Exciter::Bow ? 0.25f : 0.0f);
             // fraction of the length on the far (bridge / bell) side of the excitation point
-            const float beta = resonator == Resonator::String ? knob3 (p.position, 0.03f, 0.13f, 0.5f)
-                                                              : knob3 (p.position, 0.95f, 0.8f, 0.55f);
+            const float beta = resonator == Resonator::String ? knob3 (position, 0.03f, 0.13f, 0.5f)
+                                                              : knob3 (position, 0.95f, 0.8f, 0.55f);
             targetA = std::max (2.0f, total * beta);
             targetB = std::max (2.0f, total - targetA);
             break;
@@ -453,6 +510,7 @@ float Voice::setupResonator (const Params& p, float f, float w, float period)
 void Voice::updateControl (const Params& p, const VoiceMod& mod, int chunk)
 {
     const float t = (float) ((double) samplesSinceStart / fs);
+    updateDrift (p, chunk);
 
     // --- Strange: effective amount (knob + aftertouch), smoothed so knob moves are clean
     {
@@ -472,10 +530,11 @@ void Voice::updateControl (const Params& p, const VoiceMod& mod, int chunk)
     // Vibrato: fades in after the attack, mod wheel adds depth.
     const float vibOnset = clampf ((t - 0.15f) / 0.45f, 0.0f, 1.0f);
     const float depth = p.vibratoDepth * p.vibratoDepth * 0.5f + mod.wheel * p.wheelToVibrato * 0.4f;   // semitones
-    vibPhase += kTwoPi * p.vibratoRate * (float) chunk / (float) fs;
+    vibPhase += kTwoPi * p.vibratoRate * (1.0f + 0.5f * driftVib) * (float) chunk / (float) fs;   // a hand is not an LFO
     if (vibPhase > kTwoPi) vibPhase -= kTwoPi;
 
-    const float semis = pitch - 69.0f + mod.bendSemis + depth * vibOnset * std::sin (vibPhase);
+    const float semis = pitch - 69.0f + mod.bendSemis + 0.01f * driftCents
+                      + depth * (1.0f + driftVib) * vibOnset * std::sin (vibPhase);
     const float f     = clampf (noteToHz (semis), 20.0f, (float) fs / 8.0f);
     const float w     = kTwoPi * f / (float) fs;
     float period      = (float) fs / f;
@@ -602,7 +661,9 @@ void Voice::updateControl (const Params& p, const VoiceMod& mod, int chunk)
     const float thr = kThreshold[(int) exciter];
     // Bite: a short overshoot of breath / bow speed / lip pressure at the start of the note
     static constexpr float kBite[kNumExciters] = { 0.0f, 1.0f, 0.6f, 1.0f, 0.8f };
-    const float targetDrive = maxDrive * (thr + (1.0f - thr) * expr) * strangePush
+    // (drift never takes a quiet note below the point where it stops speaking)
+    const float played = std::max (thr, (thr + (1.0f - thr) * expr) * (1.0f + driftForce));
+    const float targetDrive = maxDrive * played * strangePush
                             * (1.0f + kBite[(int) exciter] * biteEff * onset);
 
     // ...and a short pulse into the resonator on the first block, so the oscillation starts
@@ -846,13 +907,15 @@ void Voice::render (float* out, int numSamples, const Params& p, const VoiceMod&
                 tmp[i] = (x + membrane * memGain * memHp.process (over)) * memMakeup;
             }
 
+        const float driftStep = (driftGainTarget - driftGain) / (float) chunk;
         float peak = 0.0f, sumSq = 0.0f;
         for (int i = 0; i < chunk; ++i)
         {
             float s = outDc.process (tmp[i]) * outGain;
             sumSq += s * s;
             guardGain += guardStep;
-            s *= guardGain;
+            driftGain += driftStep;
+            s *= guardGain * driftGain;
             if (stealing)
             {
                 s *= stealGain;

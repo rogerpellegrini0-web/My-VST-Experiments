@@ -773,6 +773,93 @@ int main (int argc, char** argv)
         }
     }
 
+    // ---------------------------------------------------------------- drift
+    std::printf ("\n== Drift ==\n");
+    {
+        const double fs = 48000.0;
+        auto check = [&] (bool ok, const char* what) { if (! ok) ++failures; std::printf ("  %-58s %s\n", what, ok ? "ok" : "FAIL"); };
+        auto play = [&] (Params p, uint32_t seed, double seconds, int block) {
+            Engine eng; eng.setDriftSeed (seed); eng.prepare (fs, block); eng.setParams (p);
+            const int n = (int) (seconds * fs);
+            Render r; r.L.assign ((size_t) n, 0.0f); r.R.assign ((size_t) n, 0.0f);
+            eng.noteOn (57, 0.8f);
+            for (int pos = 0; pos < n; pos += block) eng.render (r.L.data() + pos, r.R.data() + pos, std::min (block, n - pos));
+            return r; };
+        auto correlation = [&] (const std::vector<float>& a, const std::vector<float>& b) {   // after the first second
+            double xy = 0, xx = 1e-20, yy = 1e-20;
+            for (size_t i = (size_t) fs; i < a.size(); ++i) { xy += (double) a[i] * b[i]; xx += (double) a[i] * a[i]; yy += (double) b[i] * b[i]; }
+            return xy / std::sqrt (xx * yy); };
+
+        // the random movement itself
+        {
+            DriftSource d; d.seed (3);
+            double sum = 0, sq = 0, step = 0; float last = d.advance (0.001f), lo = last, hi = last;
+            const int n = 600000;   // ten minutes at 1 ms
+            for (int i = 0; i < n; ++i) { const float v = d.advance (0.001f); sum += v; sq += (double) v * v; step = std::max (step, (double) std::fabs (v - last)); lo = std::min (lo, v); hi = std::max (hi, v); last = v; }
+            std::printf ("  movement: mean %+.3f, rms %.3f, range %+.2f..%+.2f, largest 1 ms step %.4f\n", sum / n, std::sqrt (sq / n), lo, hi, step);
+            check (std::fabs (sum / n) < 0.05 && lo >= -1.0f && hi <= 1.0f && std::sqrt (sq / n) > 0.2 && step < 0.02, "smooth, centred, within its limits");
+        }
+
+        const int classic[6][2] = { { 0, 0 }, { 1, 0 }, { 2, 1 }, { 2, 2 }, { 3, 4 }, { 4, 3 } };
+        bool steady = true, tuned = true, moves = true, independent = true;
+        for (const auto& c : classic)
+        {
+            Params p = comboParams (c[0], c[1]); p.vibratoDepth = 0.0f; p.decay = 8.0f;
+            const auto a0 = play (p, 1, 1.5, 256), b0 = play (p, 2, 1.5, 256);
+            steady = steady && a0.L == b0.L && a0.R == b0.R;
+
+            p.drift = 1.0f;
+            const auto a = play (p, 1, 6.0, 256), b = play (p, 2, 6.0, 256);
+            double lo = 1e9, hi = -1e9, sum = 0; int n = 0;
+            for (double t = 0.8; t < 5.7; t += 0.35)
+            {
+                const double cents = 1200.0 * std::log2 (estimatePitch (a.L.data() + (int) (t * fs), (int) (0.12 * fs), fs) / 220.0);
+                lo = std::min (lo, cents); hi = std::max (hi, cents); sum += cents; ++n;
+            }
+            const double corr = correlation (a.L, b.L);
+            std::printf ("  %-5s/%-6s Drift 100%%: pitch %+5.1f..%+5.1f cents (mean %+.1f), two copies correlate %+.2f\n",
+                         kExcNames[c[0]], kResNames[c[1]], lo, hi, sum / n, corr);
+            tuned = tuned && lo > -18.0 && hi < 18.0 && std::fabs (sum / n) < 9.0;
+            moves = moves && hi - lo > 3.0;
+            independent = independent && std::fabs (corr) < 0.8;
+        }
+        check (steady, "Drift 0: every copy identical and repeatable");
+        check (moves && tuned, "Drift 100 %: the pitch moves but the note stays in tune");
+        check (independent, "Drift: two copies move independently");
+
+        // repeated notes differ, and only with Drift
+        {
+            auto pair = [&] (float drift) {
+                Params p = comboParams (0, 0); p.vibratoDepth = 0.0f; p.noise = 0.0f; p.release = 0.02f; p.drift = drift;
+                Engine eng; eng.prepare (fs, 256); eng.setParams (p);
+                const auto first = renderNote (eng, 57, 0.8f, fs, 0.3, 1.0), second = renderNote (eng, 57, 0.8f, fs, 0.3, 1.0);
+                double d = 0, e = 1e-20;
+                for (int i = 0; i < (int) (0.3 * fs); ++i) { const double x = first.L[(size_t) i], y = second.L[(size_t) i]; d += (x - y) * (x - y); e += x * x; }
+                return 10.0 * std::log10 (d / e + 1e-20); };
+            const double still = pair (0.0f), alive = pair (0.6f);
+            std::printf ("  the same note twice, difference: Drift 0 %.0f dB, 60 %% %.0f dB\n", still, alive);
+            check (still < -60.0 && alive > -30.0, "repeated notes vary with Drift only");
+        }
+
+        // every pairing at the extremes of Rate, with the knob moving
+        bool stable = true;
+        for (int e = 0; e < kNumExciters; ++e)
+            for (int r = 0; r < kNumResonators; ++r)
+            {
+                Params p = comboParams (e, r); p.bodyMix = 0.7f; p.strange = (r % 2) ? 0.5f : 0.0f;
+                Engine eng; eng.prepare (fs, 128); std::vector<float> L (128), R (128);
+                for (int b = 0; b < 700; ++b)
+                {
+                    p.drift = (b / 60) % 3 * 0.5f; p.driftRate = (b / 90) % 2 ? 1.0f : 0.0f; eng.setParams (p);
+                    if (b % 100 == 0) eng.noteOn (30 + (b / 100) * 9, 0.9f);
+                    if (b == 600) eng.allNotesOff();
+                    eng.render (L.data(), R.data(), 128);
+                    for (int i = 0; i < 128; ++i) stable = stable && std::isfinite (L[(size_t) i]) && std::isfinite (R[(size_t) i]) && std::fabs (L[(size_t) i]) <= 1.0f;
+                }
+            }
+        check (stable, "all pairings, Drift and Rate moving: stable");
+    }
+
     // ---------------------------------------------------------------- velocity -> bite
     std::printf ("\n== Velocity to Bite ==\n");
     {
