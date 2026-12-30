@@ -841,6 +841,21 @@ int main (int argc, char** argv)
             check (still < -60.0 && alive > -30.0, "repeated notes vary with Drift only");
         }
 
+        // hard plucks: whatever the seed, Drift must vary the tone and not make notes jump out
+        {
+            double lo = 1e9, hi = -1e9;
+            for (float tone : { 0.55f, 0.85f })
+            {
+                Params p = comboParams (0, 0); p.vibratoDepth = 0.0f; p.tone = tone; p.noise = 0.05f; p.position = 0.3f; p.decay = 7.0f;
+                auto level = [&] (uint32_t seed) { const auto r = play (p, seed, 1.0, 256); double e = 1e-20; for (float v : r.L) e += (double) v * v; return 10.0 * std::log10 (e); };
+                p.drift = 0.0f; const double steadyLevel = level (1);
+                p.drift = 0.3f;
+                for (uint32_t seed = 1; seed <= 16; ++seed) { const double d = level (seed * 7919u) - steadyLevel; lo = std::min (lo, d); hi = std::max (hi, d); }
+            }
+            std::printf ("  hard plucks, Drift 30 %%, 16 seeds: level %+.1f..%+.1f dB against the steady note\n", lo, hi);
+            check (lo > -2.0 && hi < 2.0, "hard plucks keep their level");
+        }
+
         // every pairing at the extremes of Rate, with the knob moving
         bool stable = true;
         for (int e = 0; e < kNumExciters; ++e)

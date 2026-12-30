@@ -188,6 +188,8 @@ timing is irregular, so it never repeats the way an LFO does.
   resonances move separately on the left and right.
 - **From note to note**, tuning, brightness, playing position and strength vary slightly, so
   repeated notes are never identical.
+- The **Realistic** presets use a modest 30 % (except Init, which is perfectly steady); the
+  **Living** presets use 50–60 %. The other categories have Drift at 0.
 - **Every copy of Filament moves differently.** Give two or more tracks the same part and
   they beat and chorus like separate players. Pan them apart for a wide ensemble.
 

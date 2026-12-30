@@ -272,7 +272,8 @@ void Voice::buildPluckExcitation (float vel, const Params& p)
     const int   maxLen = (int) excitation.size() / 2 - 4;
     const int   L      = std::max (4, std::min (maxLen, (int) std::lround (period)));
 
-    const float hard  = clampf (p.tone * (0.55f + 0.6f * vel) * (1.0f - 0.2f * p.drift * noteTone), 0.0f, 1.0f);
+    const float hardKnob = clampf (p.tone * (0.55f + 0.6f * vel), 0.0f, 1.0f);
+    const float hard  = p.drift > 0.0f ? clampf (hardKnob * (1.0f - 0.2f * p.drift * noteTone), 0.0f, 1.0f) : hardKnob;
     const float nz    = clampf (p.noise, 0.0f, 1.0f);
     const int   W     = std::max (2, (int) ((1.0f - hard) * (1.0f - hard) * (float) L * 0.5f) + 2);
 
@@ -305,7 +306,24 @@ void Voice::buildPluckExcitation (float vel, const Params& p)
 
     // a sampled exciter at full level replaces the pick burst
     const float burst = p.exSample > 0 ? 1.0f - clampf (p.exSampleLevel, 0.0f, 1.0f) : 1.0f;
-    const float scale = 0.5f * amp * burst / peak;
+    // Drift varies the hardness from note to note. A hard burst is only a few samples wide, so
+    // at equal peak one sample more or less changes its strength a lot. Keep the strength (the
+    // area of the pulse) of the steady note instead, so Drift changes the tone, not the level.
+    float even = 1.0f;
+    if (p.drift > 0.0f)
+    {
+        auto strength = [&] (float h)   // area / peak of the pulse alone
+        {
+            const int w = std::max (2, (int) ((1.0f - h) * (1.0f - h) * (float) L * 0.5f) + 2);
+            OnePoleLP f; f.p = poleForRate ((1.0f - h) * 0.9f, fs);
+            float top = 1e-9f;
+            for (int n = 0; n <= w; ++n)
+                top = std::max (top, f.process (n < w ? 0.5f - 0.5f * std::cos (kTwoPi * (float) n / (float) w) : 0.0f));
+            return 0.5f * (float) w / top;
+        };
+        even = strength (hardKnob) / strength (hard);
+    }
+    const float scale = 0.5f * amp * burst * even / peak;
     for (int n = 0; n < len; ++n)
         excitation[(size_t) n] *= scale;
 

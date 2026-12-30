@@ -173,6 +173,11 @@ inline std::vector<Preset> factoryPresets()
         p.atToBreath = 0.35f; p.bodyMix = 0.0f; p.bite = 0.6f; p.velToBite = 0.65f;
         });
 
+    // a modest amount of Drift on every realistic preset; Init stays perfectly steady
+    for (auto& preset : list)
+        if (std::string (preset.name) != "Init")
+            preset.params.drift = 0.3f;
+
     // ------------------------------------------------------------------ Hybrid
     add ("Hybrid", "Bowed Cone", [] (Params& p) {
         p.exciter = E::Bow; p.resonator = R::ConicalTube;
