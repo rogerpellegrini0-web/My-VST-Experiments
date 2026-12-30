@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ModelDisplays.h"
 #include "PluginProcessor.h"
 #include "common/FilamentLookAndFeel.h"
 
@@ -66,6 +67,7 @@ private:
     juce::Label modeLabel { {}, "Mode" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> modeAttachment;
     juce::MidiKeyboardComponent keyboard;
+    ModelDisplays displays;
 
     int currentExciter = -1, currentResonator = -1, currentMode = -1;
     juce::String modelDescription;

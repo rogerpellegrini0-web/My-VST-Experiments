@@ -16,7 +16,7 @@ jobs:
         run: cmake -B build -A x64
 
       - name: Build
-        run: cmake --build build --config Release --parallel --target Filament_VST3 Filament_Standalone FilamentSympathetic_VST3 filament_render_test
+        run: cmake --build build --config Release --parallel --target Filament_VST3 Filament_Standalone FilamentSympathetic_VST3 filament_render_test filament_view_test
 
       - name: DSP tests
         run: ctest --test-dir build -C Release --output-on-failure

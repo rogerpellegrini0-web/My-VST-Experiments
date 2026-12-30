@@ -376,7 +376,12 @@ filament::Params FilamentProcessor::readParams() const
 
 void FilamentProcessor::handleMidi (const juce::MidiMessage& m)
 {
-    if (m.isNoteOn())                   engine.noteOn (m.getNoteNumber(), m.getFloatVelocity());
+    if (m.isNoteOn())
+    {
+        engine.noteOn (m.getNoteNumber(), m.getFloatVelocity());
+        lastNote = m.getNoteNumber();
+        lastVelocity = m.getFloatVelocity();
+    }
     else if (m.isNoteOff())             engine.noteOff (m.getNoteNumber());
     else if (m.isPitchWheel())          engine.setPitchBend ((float) (m.getPitchWheelValue() - 8192) / 8192.0f);
     else if (m.isSustainPedalOn())      engine.setSustain (true);
@@ -479,6 +484,13 @@ bool FilamentProcessor::installUserSample (std::unique_ptr<UserSample> fresh)
         for (int i = 0; i < fade; ++i) v[v.size() - 1 - (size_t) i] *= (float) i / (float) fade;
         fresh->resampleTo (engineRate.load());
     }
+    std::shared_ptr<const DisplaySample> shown;
+    if (fresh != nullptr)
+        shown = std::make_shared<const DisplaySample> (DisplaySample { fresh->source, fresh->sourceRate });
+    {
+        const juce::ScopedLock lock (displayLock);
+        displaySample = std::move (shown);
+    }
     {
         const juce::SpinLock::ScopedLockType lock (userLock);
         if (fresh != nullptr && fresh->resampledRate != engineRate.load())   // the rate changed meanwhile
@@ -510,6 +522,12 @@ bool FilamentProcessor::loadUserSample (const juce::File& file, juce::String& er
     if (! installUserSample (std::move (fresh))) { error = file.getFileName() + " is silent"; return false; }
     setParam ("exSample", (float) (int) filament::ExSample::User);
     return true;
+}
+
+std::shared_ptr<const FilamentProcessor::DisplaySample> FilamentProcessor::getDisplaySample() const
+{
+    const juce::ScopedLock lock (displayLock);
+    return displaySample;
 }
 
 juce::String FilamentProcessor::getUserSampleName() const

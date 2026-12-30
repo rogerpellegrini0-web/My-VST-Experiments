@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(Filament VERSION 0.11.1 LANGUAGES C CXX)
+project(Filament VERSION 0.12.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -19,6 +19,7 @@ add_library(filament_dsp STATIC
     dsp/Voice.cpp
     dsp/Engine.cpp
     dsp/ExciterSamples.cpp
+    dsp/ModelView.cpp
     dsp/Sympathetic.cpp
     dsp/SympatheticEffect.cpp)
 target_include_directories(filament_dsp PUBLIC dsp)
@@ -36,6 +37,9 @@ if(FILAMENT_BUILD_TESTS)
     if(MSVC)   # the tests keep many engines on the stack; Windows' default is 1 MB, Linux' 8 MB
         target_link_options(filament_render_test PRIVATE /STACK:8388608)
     endif()
+    add_executable(filament_view_test tests/view_test.cpp)
+    target_link_libraries(filament_view_test PRIVATE filament_dsp)
+    add_test(NAME model_view_test COMMAND filament_view_test)
     add_test(NAME dsp_render_test COMMAND filament_render_test ${CMAKE_BINARY_DIR})
 endif()
 
@@ -78,7 +82,8 @@ if(FILAMENT_BUILD_PLUGIN)
 
     target_sources(Filament PRIVATE
         plugin/PluginProcessor.cpp
-        plugin/PluginEditor.cpp)
+        plugin/PluginEditor.cpp
+        plugin/ModelDisplays.cpp)
 
     target_compile_definitions(Filament PUBLIC
         JUCE_WEB_BROWSER=0

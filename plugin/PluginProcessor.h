@@ -62,6 +62,13 @@ public:
     bool loadUserSample (const juce::File& file, juce::String& error);
     juce::String getUserSampleName() const;
 
+    // For the editor's displays (message thread)
+    struct DisplaySample { std::vector<float> data; double sampleRate = 44100.0; };
+    std::shared_ptr<const DisplaySample> getDisplaySample() const;   // a copy the audio thread never touches
+    filament::Params readParams() const;
+    std::atomic<int>   lastNote { 57 };         // the last note played (A2 in Cubase) ...
+    std::atomic<float> lastVelocity { 0.8f };   // ... and how hard
+
 private:
     void parameterChanged (const juce::String& parameterID, float newValue) override;
     void setParam (const char* id, float value);
@@ -73,7 +80,6 @@ private:
     void handleAsyncUpdate() override;
     bool applyingPreset = false;
 
-    filament::Params readParams() const;
     void handleMidi (const juce::MidiMessage& m);
     static void migrateFromV1 (juce::XmlElement& xml);
 
@@ -89,6 +95,8 @@ private:
     bool installUserSample (std::unique_ptr<UserSample> fresh);
     std::unique_ptr<UserSample> user;   // guarded by userLock (the audio thread only try-locks)
     mutable juce::SpinLock userLock;
+    std::shared_ptr<const DisplaySample> displaySample;   // guarded by displayLock
+    mutable juce::CriticalSection displayLock;
     std::atomic<double> engineRate { 48000.0 };
 
     filament::Engine engine;

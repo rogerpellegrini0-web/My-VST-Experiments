@@ -172,6 +172,28 @@ out low strings left to high strings right.
   set what they're tuned to. Set the key to the key of the music.
 - **Mix** sets how loud the halo is (0 % = off), and **Decay** how long it rings.
 
+## Displays
+
+The two displays at the top show what the model is really doing, not an illustration. They
+follow the controls, the last note you played and how hard you played it.
+
+- **Into the resonator** is the signal the exciter feeds into the string or tube.
+  - For plucks and sampled exciters it is the whole burst. Hardness, Pick Noise and the
+    sample's Level, Pitch and Length all change it. The time scale is at the bottom right.
+  - For bow, reed, lips and air jet it is the attack (with Bite), then four cycles of the held
+    note, enlarged.
+- **Partials** has one bar for each frequency at which the resonator rings.
+  - **Height** is how strongly it resonates, and **brightness** is how long it rings.
+  - The vertical lines are the exact harmonics. Stiffness and Strange push the bars off them,
+    Position removes some of them, and Damping shortens and dims the high ones.
+  - The **thin outline** is the spectrum of the note itself, so it also shows Buzz, breath
+    noise and the exciter's brightness.
+  - Point at a bar to see its frequency, its distance from the nearest harmonic, and how long
+    it rings.
+
+Drift, vibrato, aftertouch, the mod wheel, sympathetic strings and body are left out, so the
+picture stays still.
+
 ## Drift
 
 A real player and a real instrument are never perfectly steady. The **DRIFT** panel adds

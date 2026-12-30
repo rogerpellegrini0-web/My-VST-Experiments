@@ -49,6 +49,11 @@ public:
     void     setStamp (uint64_t s) noexcept { startStamp = s; }
 
 private:
+    friend class ModelView;   // the displays read a private voice's excitation and loop
+    void prepareView (int note, float velocity, const Params& p);
+    float* tap = nullptr;     // when set, receives the signal entering the resonator
+    int    pluckComb = 0;     // plucked tubes: the pluck position as a delay in samples
+
     static constexpr int kControlBlock = 32;
     static constexpr int kNumAllpass   = 4;
 

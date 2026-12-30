@@ -56,7 +56,8 @@ namespace
 //==============================================================================
 FilamentEditor::FilamentEditor (FilamentProcessor& p)
     : AudioProcessorEditor (p), processor (p),
-      keyboard (p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard)
+      keyboard (p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard),
+      displays (p)
 {
     setLookAndFeel (&lnf);
 
@@ -197,9 +198,11 @@ FilamentEditor::FilamentEditor (FilamentProcessor& p)
         refreshPresetDisplay (true);
     }
 
-    setSize (900, 800);
+    addAndMakeVisible (displays);
+    setSize (900, 870);
     refreshSampleControls();
     updateForModel();
+    displays.refresh (lnf.accent);
     startTimerHz (15);
 }
 
@@ -263,6 +266,7 @@ void FilamentEditor::timerCallback()
     const int r = (int) processor.apvts.getRawParameterValue ("resonator")->load();
     const int m = (int) processor.apvts.getRawParameterValue ("voiceMode")->load();
     if (e != currentExciter || r != currentResonator || m != currentMode) updateForModel();
+    displays.refresh (lnf.accent);
 }
 
 void FilamentEditor::updateForModel()
@@ -352,6 +356,9 @@ void FilamentEditor::resized()
     area.removeFromBottom (78);
 
     const int gap = 10;
+    displays.setBounds (area.removeFromTop (136));
+    displays.setSplit (330, gap);
+    area.removeFromTop (gap);
     const int rowH = (area.getHeight() - 3 * gap) / 4;
     auto row1 = area.removeFromTop (rowH);
     area.removeFromTop (gap);

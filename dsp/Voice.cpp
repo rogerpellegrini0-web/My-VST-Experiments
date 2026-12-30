@@ -99,6 +99,13 @@ float Voice::velocityToAmp (float vel, const Params& p) const noexcept
     return (1.0f - s) + s * std::pow (clampf (vel, 0.0f, 1.0f), 1.3f);
 }
 
+void Voice::prepareView (int newNote, float vel, const Params& p)
+{
+    noise.seed (12345u);   // the same picture for the same settings
+    scramblePhase = 0.0f;
+    start (newNote, vel, p);
+}
+
 void Voice::start (int newNote, float vel, const Params& p)
 {
     reset();
@@ -282,6 +289,7 @@ void Voice::buildPluckExcitation (float vel, const Params& p)
     // end, so the position comb is applied to the burst instead.
     const int P   = twoSegment ? 0 : std::max (1, (int) std::lround (knob3 (clampf (p.position + 0.1f * p.drift * notePos, 0.0f, 1.0f), 0.03f, 0.13f, 0.5f) * (float) L));
     const int len = std::min ((int) excitation.size() - 1, std::max (L, W) + P);
+    pluckComb = P;
 
     float* raw = scratch.data();
     for (int n = 0; n < len; ++n)
@@ -768,7 +776,10 @@ float Voice::excite (float x) noexcept
             float breath  = drive * (1.0f + growl) * e;
             breath += breath * noiseGain * noise.next();
             const float pdiff = x - breath;
-            const float reed  = clampf (shapeB + shapeA * pdiff, -1.0f, 1.0f);
+            // Blown wide open by a very strong wave, the reed can at most reflect it. In a
+            // two-segment bore that limit is 0 (the injection goes both ways, so -1 would add
+            // energy and blow up); normal playing never gets there.
+            const float reed  = clampf (shapeB + shapeA * pdiff, twoSegment ? 0.0f : -1.0f, 1.0f);
             return pdiff * (reed - 1.0f);    // fully closed reed (1) = rigid wall: no injection
         }
 
@@ -856,6 +867,7 @@ void Voice::renderSamples (float* out, int n) noexcept
         float d = excite (x) + sampleTick();
         if (kickPos < kickLen)
             d += kickAmp * std::sin (kPi * (float) kickPos++ / (float) kickLen);
+        if (tap != nullptr) *tap++ = d;
 
         // 3. scatter
         if (twoSegment)
