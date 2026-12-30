@@ -33,6 +33,9 @@ if(FILAMENT_BUILD_TESTS)
     enable_testing()
     add_executable(filament_render_test tests/render_test.cpp)
     target_link_libraries(filament_render_test PRIVATE filament_dsp)
+    if(MSVC)   # the tests keep many engines on the stack; Windows' default is 1 MB, Linux' 8 MB
+        target_link_options(filament_render_test PRIVATE /STACK:8388608)
+    endif()
     add_test(NAME dsp_render_test COMMAND filament_render_test ${CMAKE_BINARY_DIR})
 endif()
 

@@ -68,7 +68,7 @@ static double estimatePitch (const float* xIn, int n, double fs)
     }
     const float* x = lp.data();
     const int tauMin = (int) (fs / 4500.0), tauMax = std::min (n / 2, (int) (fs / 35.0));
-    const int W = n - tauMax;
+    const int W = n - tauMax - 1;   // the longest lag read is tauMax + 1
     std::vector<double> d ((size_t) tauMax + 2, 0.0), c ((size_t) tauMax + 2, 1.0);
     for (int tau = 1; tau <= tauMax + 1; ++tau)
     {
