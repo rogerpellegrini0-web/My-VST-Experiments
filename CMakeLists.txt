@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(Filament VERSION 0.13.1 LANGUAGES C CXX)
+project(Filament VERSION 0.14.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -19,6 +19,7 @@ add_library(filament_dsp STATIC
     dsp/Voice.cpp
     dsp/Engine.cpp
     dsp/ExciterSamples.cpp
+    dsp/Modal.cpp
     dsp/ModelView.cpp
     dsp/OutputScope.cpp
     dsp/Sympathetic.cpp
@@ -41,7 +42,10 @@ if(FILAMENT_BUILD_TESTS)
     add_executable(filament_view_test tests/view_test.cpp)
     target_link_libraries(filament_view_test PRIVATE filament_dsp)
     add_test(NAME model_view_test COMMAND filament_view_test)
-    add_test(NAME dsp_render_test COMMAND filament_render_test ${CMAKE_BINARY_DIR})
+    # the long suite in four parts, so that ctest --parallel can run them side by side
+    foreach(part RANGE 3)
+        add_test(NAME dsp_render_test_${part} COMMAND filament_render_test ${CMAKE_BINARY_DIR} ${part} 4)
+    endforeach()
 endif()
 
 # ---------------------------------------------------------------------------

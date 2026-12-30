@@ -4,6 +4,7 @@
 #include "Drift.h"
 #include "DspUtils.h"
 #include "ExciterSamples.h"
+#include "Modal.h"
 #include "Params.h"
 
 #include <array>
@@ -69,11 +70,13 @@ private:
     void varyNote (const Params& p) noexcept;
     void updateDrift (const Params& p, int chunk) noexcept;
     void renderSamples (float* out, int n) noexcept;
+    void setupModal (const Params& p, float f, float t60) noexcept;
+    void renderModal (float* out, int n) noexcept;
 
     double    fs = 48000.0;
     Exciter   exciter   = Exciter::Pluck;
     Resonator resonator = Resonator::String;
-    bool      twoSegment = true;
+    bool      twoSegment = true, modal = false;
     int    note = 60;
     float  pitch = 60.0f;     // sounding pitch (MIDI note number), glides towards `note`
     bool   gliding = false;
@@ -97,6 +100,14 @@ private:
     DCBlocker loopDc, outDc;
     float reflSign = -1.0f;   // end reflection sign for single-segment tubes
     bool  useLoopDc = false;
+
+    // Drum, Bell, Gong
+    ModalBank bank;
+    ModalBank::Settings bankSettings;             // what the bank is set to now
+    int   bankAge = 0;                            // blocks since it was last retuned
+    float bloom = 0.0f, bloomEnv = 0.0f;          // Gong: how much spills into the small modes
+    float snare = 0.0f, snareEnv = 0.0f, snareCoef = 0.999f;   // Drum: Buzz is a set of snares
+    DCBlocker snareHp;
 
     // smoothly-interpolated control values (per sample)
     float dA = 100.0f, dAStep = 0.0f;

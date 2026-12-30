@@ -61,7 +61,7 @@ int FilamentProcessor::voiceModeIndex (filament::VoiceMode mode, int polyVoices)
 
 juce::StringArray FilamentProcessor::resonatorNames()
 {
-    return { "String", "Cylindrical Tube", "Conical Tube", "Open Tube", "Horn" };
+    return { "String", "Cylindrical Tube", "Conical Tube", "Open Tube", "Horn", "Drum", "Bell", "Gong" };
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout FilamentProcessor::createLayout()

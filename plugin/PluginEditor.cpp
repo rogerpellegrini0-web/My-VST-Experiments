@@ -30,6 +30,9 @@ namespace
         "Conical Tube: driven near the narrow end, all harmonics",
         "Open Tube: open at both ends, all harmonics",
         "Horn: flared bore whose modes the lips select between",
+        "Drum: round membrane, 48 modes (Buzz adds snares)",
+        "Bell: hum, prime, tierce, quint, nominal and up",
+        "Gong: round plate whose big modes break into a crash",
     };
 
     // Per-exciter knob labels; an empty label means "not used".
@@ -46,6 +49,7 @@ namespace
 
     juce::String positionLabel (int exciter, int resonator)
     {
+        if (resonator >= 5) return exciter == 0 ? "Strike Pos" : (exciter == 1 ? "Bow Pos" : "Drive Pos");
         const bool twoSegment = resonator == 0 || resonator == 2;
         if (exciter == 0) return "Pluck Pos";
         if (! twoSegment) return {};
@@ -272,7 +276,7 @@ void FilamentEditor::timerCallback()
 void FilamentEditor::updateForModel()
 {
     currentExciter   = juce::jlimit (0, 4, (int) processor.apvts.getRawParameterValue ("exciter")->load());
-    currentResonator = juce::jlimit (0, 4, (int) processor.apvts.getRawParameterValue ("resonator")->load());
+    currentResonator = juce::jlimit (0, filament::kNumResonators - 1, (int) processor.apvts.getRawParameterValue ("resonator")->load());
     lnf.accent = kExciterAccent[currentExciter];
     keyboard.setColour (juce::MidiKeyboardComponent::keyDownOverlayColourId, lnf.accent.withAlpha (0.6f));
     modelDescription = juce::String (kExciterDescriptions[currentExciter])
@@ -289,8 +293,10 @@ void FilamentEditor::updateForModel()
     for (auto& set : kExciterLabels)
         setLabel (set.id, set.names[currentExciter]);
 
-    const bool drivenTube = currentExciter != 0 && currentResonator != 0;
+    const bool drivenTube = currentExciter != 0 && currentResonator != 0 && currentResonator < 5;
     setLabel ("position", positionLabel (currentExciter, currentResonator));
+    setLabel ("stiffness", currentResonator == 7 ? "Bloom" : "Stiffness");
+    setLabel ("buzz", currentResonator == 5 ? "Snares" : "Buzz");
     setLabel ("decay", drivenTube ? "Resonance" : "Decay");
 
     // breath expression and growl only act on sustained exciters; glide only in mono modes

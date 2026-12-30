@@ -21,7 +21,11 @@ enum class Resonator : int
     CylindricalTube = 1,   // closed at the driver: odd harmonics (clarinet)
     ConicalTube     = 2,   // all harmonics, driven near the narrow end (sax / oboe)
     OpenTube        = 3,   // open at both ends: all harmonics (flute)
-    Horn            = 4    // long flared tube, many close modes the lips select between (brass)
+    Horn            = 4,   // long flared tube, many close modes the lips select between (brass)
+    // two-dimensional: banks of modes (see Modal.h)
+    Drum            = 5,   // round membrane
+    Bell            = 6,   // church bell: hum, prime, tierce, quint, nominal ...
+    Gong            = 7    // round plate, whose big modes spill into a crash of small ones
 };
 
 enum class VoiceMode : int
@@ -32,7 +36,7 @@ enum class VoiceMode : int
 };
 
 constexpr int kNumExciters   = 5;
-constexpr int kNumResonators = 5;
+constexpr int kNumResonators = 8;
 
 // All values are "knob" values; the models map them to physical quantities.
 // Most 0..1 knobs are mapped so that 0.5 is the classic / textbook setting.
@@ -106,9 +110,13 @@ struct Params
     float levelDb     = -6.0f;
 };
 
+inline bool isModal (Resonator r) noexcept { return (int) r >= (int) Resonator::Drum; }
+
+// Driven at a point along the way (the injection meets the medium on both sides), rather than
+// at the end. A drum, bell or gong counts as such.
 inline bool isTwoSegment (Resonator r) noexcept
 {
-    return r == Resonator::String || r == Resonator::ConicalTube;
+    return r == Resonator::String || r == Resonator::ConicalTube || isModal (r);
 }
 
 } // namespace filament

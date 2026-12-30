@@ -19,7 +19,7 @@ jobs:
         run: cmake --build build --config Release --parallel --target Filament_VST3 Filament_Standalone FilamentSympathetic_VST3 filament_render_test filament_view_test
 
       - name: DSP tests
-        run: ctest --test-dir build -C Release --output-on-failure
+        run: ctest --test-dir build -C Release --output-on-failure --parallel 4
 
       - name: Collect
         shell: pwsh
@@ -46,7 +46,7 @@ jobs:
         run: |
           cmake -B build -DCMAKE_BUILD_TYPE=Release -DFILAMENT_BUILD_PLUGIN=OFF
           cmake --build build --parallel
-          ctest --test-dir build --output-on-failure -V
+          ctest --test-dir build --output-on-failure -V --parallel 4
 
       - name: Upload demo audio
         uses: actions/upload-artifact@v4

@@ -44,12 +44,12 @@ namespace
     // Output level trim per [exciter][resonator], measured with the offline renderer so every
     // combination sits around -18 dBFS RMS at default settings.
     constexpr float kComboGain[kNumExciters][kNumResonators] = {
-        //  String  CylTube  ConTube  OpenTube  Horn
-        {   3.78f,  5.22f,   2.09f,   7.32f,    6.93f },   // Pluck
-        {   0.82f,  1.59f,   0.77f,   0.80f,    8.00f },   // Bow
-        {   0.51f,  0.58f,   0.35f,   0.79f,    0.70f },   // Reed
-        {   0.40f,  1.23f,   0.38f,   0.83f,    4.28f },   // Lips
-        {   0.26f,  0.24f,   0.16f,   0.25f,    0.25f },   // Jet
+        //  String  CylTube  ConTube  OpenTube  Horn     Drum     Bell     Gong
+        {   3.78f,  5.22f,   2.09f,   7.32f,    6.93f,   1.4f,    2.6f,    1.4f },   // Pluck
+        {   0.82f,  1.59f,   0.77f,   0.80f,    8.00f,   2.07f,   1.41f,   2.1f },   // Bow
+        {   0.51f,  0.58f,   0.35f,   0.79f,    0.70f,   0.64f,   0.54f,   0.62f },   // Reed
+        {   0.40f,  1.23f,   0.38f,   0.83f,    4.28f,   0.88f,   0.65f,   0.68f },   // Lips
+        {   0.26f,  0.24f,   0.16f,   0.25f,    0.25f,   0.17f,   0.17f,   0.17f },   // Jet
     };
 
     // sampled exciter injection, relative to the pick burst / the exciter's drive
@@ -71,6 +71,9 @@ void Voice::prepare (double sampleRate, uint32_t noiseSeed, uint32_t driftSeed)
     energyCoef = (float) (1.0 / (0.005 * fs));
     brassHp.setup (fs, 1200.0f);
     memCoef = (float) (1.0 / (0.02 * fs));
+    ModeTable::get (ModalShape::Drum);   // (builds the tables here rather than on the audio thread)
+    snareHp.setup (fs, 1500.0f);
+    snareCoef = (float) std::exp (-1.0 / (0.045 * fs));
     noise.seed (noiseSeed);
     for (int k = 0; k < kNumDrifts; ++k)
         driftSources[(size_t) k].seed (driftSeed + 0x6D2B79F5u * (uint32_t) (k + 1));
@@ -82,6 +85,9 @@ void Voice::reset()
     active = gate = stealing = false;
     dlA.clear(); dlB.clear(); dlJet.clear();
     loopLP.reset();
+    bank.reset();
+    bloomEnv = snareEnv = 0.0f;
+    snareHp.reset();
     for (auto& ap : disp) ap.reset();
     loopDc.reset();
     outDc.reset();
@@ -113,6 +119,7 @@ void Voice::start (int newNote, float vel, const Params& p)
     exciter    = p.exciter;
     resonator  = p.resonator;
     twoSegment = isTwoSegment (resonator);
+    modal      = isModal (resonator);
     note     = newNote;
     pitch    = (float) newNote;
     velocity = vel;
@@ -423,12 +430,19 @@ float Voice::setupResonator (const Params& p, float f, float w, float period)
         case Resonator::ConicalTube:     pole = knob3 (damping, 0.05f, 0.42f, 0.8f); break;
         case Resonator::OpenTube:        pole = knob3 (damping, 0.4f, 0.65f, 0.85f); break;
         case Resonator::Horn:            pole = knob3 (damping, 0.05f, 0.2f, 0.7f);  break;
+        default: break;   // Drum, Bell, Gong
     }
     pole = poleForRate (pole, fs);
 
     // --- loop gain
     float t60 = p.decay * clampf (std::sqrt (220.0f / f), 0.3f, 1.5f);
     if (! gate) t60 = std::min (t60, p.release);
+    if (modal)
+    {
+        setupModal (p, (float) fs / period, t60);
+        dAStep = dBStep = 0.0f;
+        return 1.0f;
+    }
     float g = loopGainForT60 (t60, f);
 
     if (passive)
@@ -505,13 +519,14 @@ float Voice::setupResonator (const Params& p, float f, float w, float period)
         // select a mode and would sound an octave low, so they get a one-period horn.
         case Resonator::Horn:
         {
-            const bool modal = exciter == Exciter::Lips;
+            const bool perHalf = exciter == Exciter::Lips;
             // In the two-period horn the in-loop high-pass tracks the note, weakening the
             // "pedal" mode an octave below so low notes don't fall into it.
             loopDc.setup (fs, exciter == Exciter::Lips ? 0.35f * f : 5.0f);
-            targetA = std::max (2.0f, (modal ? 2.0f : 1.0f) * period - pd);
+            targetA = std::max (2.0f, (perHalf ? 2.0f : 1.0f) * period - pd);
             break;
         }
+        default: break;
     }
 
     // Compensate the loss of the fractional-delay interpolators, then the loss filter.
@@ -587,7 +602,7 @@ void Voice::updateControl (const Params& p, const VoiceMod& mod, int chunk)
         while (i < 4 && lipPitchOct > kOct[i + 1]) ++i;
         const float tt = clampf ((lipPitchOct - kOct[i]) / (kOct[i + 1] - kOct[i]), 0.0f, 1.0f);
         // The table is for the horn; other resonators load the lips differently.
-        static constexpr float kResonatorOffset[kNumResonators] = { -59.0f, 202.0f, -57.0f, -30.0f, 0.0f };
+        static constexpr float kResonatorOffset[kNumResonators] = { -59.0f, 202.0f, -57.0f, -30.0f, 0.0f, 0.0f, -26.0f, 14.0f };
         const float cents = lerpf (kCents[i], kCents[i + 1], tt)
                           + 5.0f * clampf (std::log2 (440.0f / f) * 0.5f, 0.0f, 1.0f)
                           + kResonatorOffset[(int) resonator];
@@ -827,8 +842,78 @@ float Voice::excite (float x) noexcept
     return 0.0f;
 }
 
+// Drum, Bell, Gong: retune the bank when something has moved. The full set of modes costs far
+// more than a delay length, so slow movement (Drift, vibrato) is followed every 4th block.
+void Voice::setupModal (const Params& p, float f, float t60) noexcept
+{
+    ModalBank::Settings s;
+    s.shape = (ModalShape) ((int) resonator - (int) Resonator::Drum);
+
+    // A hard-struck skin is stretched by its own motion: the pitch starts high and falls (the
+    // "boing" of a tom). Strange exaggerates it on all three.
+    const float give = (resonator == Resonator::Drum && exciter == Exciter::Pluck ? 0.9f : 0.0f) + 2.0f * tension;
+    s.f        = f * (1.0f + std::min (0.5f, give * energy));
+    s.t60      = t60;
+    s.damping  = clampf (p.damping  + driftDamping, 0.0f, 1.0f);
+    s.position = clampf (p.position + driftPos,     0.0f, 1.0f);
+    const float stiff = resonator == Resonator::Gong ? 0.0f : clampf (p.stiffness, 0.0f, 1.0f);
+    s.stretch  = stiff + (1.0f - stiff) * smoothRamp (strange, 0.05f, 0.45f);
+    s.scatter  = scramble;
+    s.wobble   = scramblePhase;
+    s.driven   = exciter != Exciter::Pluck;
+
+    // the Gong's Stiffness knob is Bloom
+    const float chaos = smoothRamp (strange, 0.65f, 1.0f);
+    bloom = (resonator == Resonator::Gong ? 1.5f * clampf (p.stiffness, 0.0f, 1.0f) : 0.0f) + 1.0f * chaos;
+    snare = resonator == Resonator::Drum ? clampf (p.buzz, 0.0f, 1.0f) : 0.0f;
+
+    const auto& now = bankSettings;
+    const bool jump = firstControl || s.shape != now.shape || std::fabs (s.t60 - now.t60) > 0.1f * now.t60
+                   || std::fabs (s.position - now.position) > 0.02f || std::fabs (s.damping - now.damping) > 0.02f
+                   || std::fabs (s.f - now.f) > 0.002f * now.f;
+    const bool same = s.f == now.f && s.t60 == now.t60 && s.damping == now.damping && s.position == now.position
+                   && s.stretch == now.stretch && s.scatter == now.scatter && (s.scatter == 0.0f || s.wobble == now.wobble);
+    ++bankAge;
+    if (! jump && (same || bankAge < 4)) return;
+    bankAge = 0;
+    bankSettings = s;
+    bank.setup (s, fs);
+}
+
+void Voice::renderModal (float* out, int n) noexcept
+{
+    // the sound of the bow, reed or lips themselves, which carries the harmonics of the tone
+    static constexpr float kDirect[kNumExciters] = { 0.0f, 0.5f, 0.5f, 0.5f, 0.1f };
+    const float direct = kDirect[(int) exciter];
+    for (int i = 0; i < n; ++i)
+    {
+        drive += driveStep; growl += growlStep;
+        const float x = bank.velocity();
+        energy += (x * x - energy) * energyCoef;
+
+        float d = excite (x) + sampleTick();
+        if (kickPos < kickLen)
+            d += kickAmp * std::sin (kPi * (float) kickPos++ / (float) kickLen);
+        if (tap != nullptr) *tap++ = d;
+        bank.inject (d);
+
+        if (bloom > 0.0f)
+        {
+            // The large slow modes break up into a crowd of small ones, more than in proportion
+            // to their strength and with a delay: a hard-hit gong swells into its crash. One way
+            // only, so it can't feed itself; what it gives is bounded.
+            const float big = bank.bigModes();
+            bloomEnv += (big * big - bloomEnv) * 0.0004f;
+            bank.injectSmallModes (std::min (0.5f, bloom * bloomEnv) * noise.next());
+        }
+
+        out[i] = bank.output() + direct * d;
+    }
+}
+
 void Voice::renderSamples (float* out, int n) noexcept
 {
+    if (modal) { renderModal (out, n); return; }
     for (int i = 0; i < n; ++i)
     {
         dA += dAStep; dB += dBStep; loopGain += loopGainStep;
@@ -894,6 +979,7 @@ void Voice::renderSamples (float* out, int n) noexcept
             case Resonator::CylindricalTube:
             case Resonator::OpenTube:        out[i] = rawFar;            break;
             case Resonator::Horn:            out[i] = rawFar - reflFar;  break;   // transmitted through the bell
+            default: break;
         }
     }
 }
@@ -933,7 +1019,14 @@ void Voice::render (float* out, int numSamples, const Params& p, const VoiceMod&
                 tmp[i] = (tmp[i] + brassGain * brassHp.process (tmp[i])) / (1.0f + 0.25f * brassGain);
             }
 
-        if (membrane > 0.0f)
+        if (snare > 0.0f)
+            for (int i = 0; i < chunk; ++i)
+            {
+                // the wires under a snare drum: noise that is loud while the lower head moves
+                snareEnv = std::max (std::fabs (tmp[i]), snareEnv * snareCoef);
+                tmp[i] = tmp[i] * (1.0f - 0.4f * snare) + 1.6f * snare * snareEnv * snareHp.process (noise.next());
+            }
+        else if (membrane > 0.0f)
             for (int i = 0; i < chunk; ++i)
             {
                 // the membrane slaps whenever the pressure exceeds a level set relative to the

@@ -9,7 +9,7 @@ oscillators. It's built with [JUCE](https://juce.com) and tested with Cubase on 
 Every sound is an **exciter** (what sets things vibrating) driving a **resonator**
 (what vibrates and sets the pitch). The two are joined at a scattering junction,
 the way the driver/pipe split works in 1990s "virtual acoustic" synthesizers.
-Any exciter can drive any resonator, which gives 25 combinations.
+Any exciter can drive any resonator, which gives 40 combinations.
 
 | Exciter | How it works | Main controls |
 |---|---|---|
@@ -35,6 +35,13 @@ pressure, brassy and blazing at high pressure (velocity, aftertouch and bite all
 | **Conical Tube** | Driven near the narrow end: all harmonics (sax/oboe-like) |
 | **Open Tube** | Open at both ends: all harmonics (flute-like) |
 | **Horn** | Flared bore. With Lips it is two periods long, so its modes sit at every half-harmonic and lip tension chooses between them, bugle-style |
+| **Drum** | Round membrane. A hard hit starts sharp and falls in pitch, like a tom. *Buzz* becomes *Snares* |
+| **Bell** | Church bell: hum, prime, tierce, quint, nominal and up, each a pair that beats slowly |
+| **Gong** | Round plate. *Stiffness* becomes *Bloom*: the big modes break up into a crash that swells after the hit, more than in proportion to how hard you play |
+
+Drum, Bell and Gong vibrate in two dimensions, so they are modelled as banks of 48 modes
+instead of delay lines. All the exciters work on them. Position is where you strike: the rim
+at 0 %, the centre (or the crown of the bell) at 100 %.
 
 Classic pairings: Pluck/Bow + String, Reed + Cylindrical or Conical Tube, Lips + Horn,
 Air Jet + Open Tube. The other pairings are there for experimenting (bowed cone,
@@ -48,7 +55,7 @@ All pairings share these stages:
 
 ## Presets
 
-The preset menu at the top of the window (with ◀ ▶ to step through) has 50 factory sounds.
+The preset menu at the top of the window (with ◀ ▶ to step through) has 62 factory sounds.
 A `*` after the name means you've changed something since loading it. Your own
 sounds are saved with the Cubase project, and you can store them with Cubase's own preset
 save (the disk icon in the plugin window), which writes a `.vstpreset` file.
@@ -60,6 +67,7 @@ save (the disk icon in the plugin window), which writes a `.vstpreset` file.
 | **Strange** | Bell Garden, Gong Bloom, Underwater Plates, Glass Bow, Bowed Metal, E-Bow Drone, Brass Scream, Sax Growler, Broken Bugle, Chaos Choir, Jawari Halo, Buzz Reed Drone |
 | **Sampled** | Commuted Guitar, Felt Piano, Rosin Violin, Slap Sax, Chiff Flute, Mallet Pipes, Tin Harp (see *Sampled exciters* below) |
 | **Living** | Living Guitar, Living Violin, Living Cello, Living Flute, Living Sax, Living Horn (see *Drift* below) |
+| **Percussion** | Concert Tom, Snare Drum, Deep Drum, Hand Drum, Church Bell, Hand Bells, Singing Bowl, Temple Gong, Crash Gong, Bowed Gong, Drum Horn, Shattered Bell |
 
 The Sitar, Sarangi and Santoor use sympathetic strings tuned to C. Set *Key* to the key
 of your music. The Sitar plays in Legato mode, so overlapping notes slide (meend).
@@ -90,30 +98,27 @@ build applies it automatically.
 
 | # | Preset | # | Preset | # | Preset |
 |---|---|---|---|---|---|
-| 1 | Init | 14 | Pan Pipe | 27 | Gong Bloom |
-| 2 | Nylon Guitar | 15 | Sitar | 28 | Underwater Plates |
-| 3 | Steel Guitar | 16 | Tanpura | 29 | Glass Bow |
-| 4 | Concert Harp | 17 | Sarangi | 30 | Bowed Metal |
-| 5 | Hammered Dulcimer | 18 | Santoor | 31 | E-Bow Drone |
-| 6 | Cello | 19 | Dizi | 32 | Brass Scream |
-| 7 | Violin | 20 | Bowed Cone | 33 | Sax Growler |
-| 8 | Clarinet | 21 | Reed Fiddle | 34 | Broken Bugle |
-| 9 | Alto Sax | 22 | Plucked Horn | 35 | Chaos Choir |
-| 10 | Oboe | 23 | Brass Strings | 36 | Jawari Halo |
-| 11 | Trumpet | 24 | Air Clarinet | 37 | Buzz Reed Drone |
-| 12 | French Horn | 25 | Kazoo Reed | 38 | Commuted Guitar |
-| 13 | Flute | 26 | Bell Garden | 39 | Felt Piano |
-| | | | | 40 | Rosin Violin |
-| | | | | 41 | Slap Sax |
-| | | | | 42 | Chiff Flute |
-| | | | | 43 | Mallet Pipes |
-| | | | | 44 | Tin Harp |
-| | | | | 45 | Living Guitar |
-| | | | | 46 | Living Violin |
-| | | | | 47 | Living Cello |
-| | | | | 48 | Living Flute |
-| | | | | 49 | Living Sax |
-| | | | | 50 | Living Horn |
+| 1 | Init | 22 | Plucked Horn | 43 | Mallet Pipes |
+| 2 | Nylon Guitar | 23 | Brass Strings | 44 | Tin Harp |
+| 3 | Steel Guitar | 24 | Air Clarinet | 45 | Living Guitar |
+| 4 | Concert Harp | 25 | Kazoo Reed | 46 | Living Violin |
+| 5 | Hammered Dulcimer | 26 | Bell Garden | 47 | Living Cello |
+| 6 | Cello | 27 | Gong Bloom | 48 | Living Flute |
+| 7 | Violin | 28 | Underwater Plates | 49 | Living Sax |
+| 8 | Clarinet | 29 | Glass Bow | 50 | Living Horn |
+| 9 | Alto Sax | 30 | Bowed Metal | 51 | Concert Tom |
+| 10 | Oboe | 31 | E-Bow Drone | 52 | Snare Drum |
+| 11 | Trumpet | 32 | Brass Scream | 53 | Deep Drum |
+| 12 | French Horn | 33 | Sax Growler | 54 | Hand Drum |
+| 13 | Flute | 34 | Broken Bugle | 55 | Church Bell |
+| 14 | Pan Pipe | 35 | Chaos Choir | 56 | Hand Bells |
+| 15 | Sitar | 36 | Jawari Halo | 57 | Singing Bowl |
+| 16 | Tanpura | 37 | Buzz Reed Drone | 58 | Temple Gong |
+| 17 | Sarangi | 38 | Commuted Guitar | 59 | Crash Gong |
+| 18 | Santoor | 39 | Felt Piano | 60 | Bowed Gong |
+| 19 | Dizi | 40 | Rosin Violin | 61 | Drum Horn |
+| 20 | Bowed Cone | 41 | Slap Sax | 62 | Shattered Bell |
+| 21 | Reed Fiddle | 42 | Chiff Flute |  |  |
 
 ## Playing it from a keyboard
 
@@ -218,7 +223,7 @@ timing is irregular, so it never repeats the way an LFO does.
 - **From note to note**, tuning, brightness, playing position and strength vary slightly, so
   repeated notes are never identical.
 - The **Realistic** presets use a modest 30 % (except Init, which is perfectly steady); the
-  **Living** presets use 50–60 %. The other categories have Drift at 0.
+  **Living** presets use 50–60 %. **Percussion** has 15–45 %. The other categories have Drift at 0.
 - **Every copy of Filament moves differently.** Give two or more tracks the same part and
   they beat and chorus like separate players. Pan them apart for a wide ensemble.
 
@@ -360,7 +365,7 @@ To work on the DSP alone (fast, no JUCE):
 ```bash
 cmake -B build -DFILAMENT_BUILD_PLUGIN=OFF
 cmake --build build
-ctest --test-dir build --output-on-failure   # writes demo_*.wav into build/
+ctest --test-dir build --output-on-failure --parallel 4   # writes demo_*.wav into build/
 ```
 
 ## Layout

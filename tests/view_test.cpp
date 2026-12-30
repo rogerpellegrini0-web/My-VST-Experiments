@@ -59,24 +59,33 @@ int main()
         for (float stiffness : { 0.0f, 0.5f })
         {
             Params p = combo (0, r); p.stiffness = stiffness; p.tone = 0.95f; p.damping = 0.3f; p.decay = 4.0f; p.position = 0.35f;
-            const auto d = view->analyse (p, note, 0.8f);
+            const bool drum = r == (int) Resonator::Drum;
+            const float vel = drum ? 0.1f : 0.8f;   // a drum's pitch bends unless hit softly,
+            if (drum) { p.decay = 16.0f; p.velocitySens = 1.0f; }   // and its short modes blur into each other
+            const auto d = view->analyse (p, note, vel);
             auto eng = std::make_unique<Engine>(); eng->prepare (fs, 256); eng->setParams (p);
             const int n = 256 * 300;
             std::vector<float> L ((size_t) n), R ((size_t) n);
-            eng->noteOn (note, 0.8f);
+            eng->noteOn (note, vel);
             for (int i = 0; i < n; i += 256) eng->render (&L[(size_t) i], &R[(size_t) i], 256);
 
             double worstCents = 0, worstRing = 1; int compared = 0;
             for (const auto& part : d.partials)
             {
                 if (part.ratio > 12.5f || part.level < -30.0f || part.ring < 0.15f) continue;
+                // two modes close together can't be told apart (or beat): skip those of a drum
+                // or gong; a bell's are all pairs, a few cents apart
+                bool crowded = false;
+                for (const auto& other : d.partials) crowded = crowded || (&other != &part && std::fabs (other.ratio / part.ratio - 1.0f) < 0.08f);
+                const bool bell = r == (int) Resonator::Bell;
+                if (crowded && ! bell) continue;
                 const double f = part.ratio * d.noteHz;
                 const int win = 8192, a = 2400;
                 worstCents = std::max (worstCents, std::fabs (1200.0 * std::log2 (measuredPeak (L, a, win, f, fs) / f)));
                 const int gap = (int) (std::min (0.5, 0.4 * (double) part.ring) * fs);
                 const double drop = 20.0 * std::log10 (toneLevel (L, a, win, f, fs) / toneLevel (L, a + gap, win, f, fs));
                 const double ratio = 60.0 * gap / fs / drop / part.ring;
-                worstRing = std::max (worstRing, std::max (ratio, 1.0 / ratio));
+                if (! bell) worstRing = std::max (worstRing, std::max (ratio, 1.0 / ratio));
                 ++compared;
             }
             std::printf ("  resonator %d, stiffness %.1f: %d partials compared, worst tuning %.0f cents, worst ring time x%.2f", r, stiffness, compared, worstCents, worstRing);

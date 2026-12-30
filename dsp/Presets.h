@@ -379,6 +379,72 @@ inline std::vector<Preset> factoryPresets()
     living ("Alto Sax",        "Living Sax",    0.55f, 0.5f);
     living ("French Horn",     "Living Horn",   0.5f,  0.4f);
 
+    // ------------------------------------------------------------------ Percussion
+    // Drum, Bell and Gong. They ring on after the key is released, like the real thing.
+    add ("Percussion", "Concert Tom", [] (Params& p) {
+        p.exciter = E::Pluck; p.resonator = R::Drum;
+        p.tone = 0.5f; p.noise = 0.15f; p.position = 0.45f; p.decay = 0.9f; p.release = 0.9f; p.damping = 0.5f; p.stiffness = 0.1f;
+        p.vibratoDepth = 0.0f; p.bodyMix = 0.3f; p.bodySize = 0.75f; p.levelDb = -3.0f; p.velocitySens = 0.85f; p.drift = 0.3f; });
+
+    add ("Percussion", "Snare Drum", [] (Params& p) {
+        p.exciter = E::Pluck; p.resonator = R::Drum;
+        p.tone = 0.8f; p.noise = 0.3f; p.position = 0.55f; p.decay = 0.35f; p.release = 0.35f; p.damping = 0.5f; p.stiffness = 0.3f;
+        p.buzz = 0.75f; p.vibratoDepth = 0.0f; p.bodyMix = 0.2f; p.bodySize = 0.4f; p.levelDb = 0.0f; p.velocitySens = 0.85f; p.drift = 0.3f; });
+
+    add ("Percussion", "Deep Drum", [] (Params& p) {
+        p.exciter = E::Pluck; p.resonator = R::Drum;
+        p.tone = 0.25f; p.noise = 0.1f; p.position = 0.75f; p.decay = 1.8f; p.release = 1.8f; p.damping = 0.62f; p.stiffness = 0.05f;
+        p.vibratoDepth = 0.0f; p.bodyMix = 0.45f; p.bodySize = 1.0f; p.levelDb = -7.0f; p.velocitySens = 0.8f; p.drift = 0.3f; });
+
+    add ("Percussion", "Hand Drum", [] (Params& p) {
+        p.exciter = E::Pluck; p.resonator = R::Drum;
+        p.exSample = (int) ExSample::Finger; p.exSampleLevel = 0.6f;
+        p.tone = 0.6f; p.noise = 0.25f; p.position = 0.2f; p.decay = 0.6f; p.release = 0.6f; p.damping = 0.35f; p.stiffness = 0.2f;
+        p.vibratoDepth = 0.0f; p.bodyMix = 0.35f; p.bodySize = 0.5f; p.levelDb = 3.0f; p.velocitySens = 0.85f; p.bendRange = 7.0f; p.drift = 0.35f; });
+
+    add ("Percussion", "Church Bell", [] (Params& p) {
+        p.exciter = E::Pluck; p.resonator = R::Bell;
+        p.tone = 0.75f; p.noise = 0.05f; p.position = 0.1f; p.decay = 12.0f; p.release = 5.0f; p.damping = 0.45f; p.stiffness = 0.0f;
+        p.vibratoDepth = 0.0f; p.bodyMix = 0.1f; p.levelDb = -4.0f; p.polyVoices = 32; p.drift = 0.15f; });
+
+    add ("Percussion", "Hand Bells", [] (Params& p) {
+        p.exciter = E::Pluck; p.resonator = R::Bell;
+        p.tone = 0.55f; p.noise = 0.03f; p.position = 0.5f; p.decay = 5.0f; p.release = 0.6f; p.damping = 0.7f; p.stiffness = 0.0f;
+        p.vibratoDepth = 0.0f; p.bodyMix = 0.1f; p.levelDb = -2.0f; p.polyVoices = 32; p.drift = 0.2f; });
+
+    add ("Percussion", "Singing Bowl", [] (Params& p) {
+        p.exciter = E::Bow; p.resonator = R::Bell;
+        p.tone = 0.5f; p.shape = 0.5f; p.pressure = 0.6f; p.noise = 0.1f; p.attack = 0.4f; p.bite = 0.3f;
+        p.position = 0.3f; p.decay = 9.0f; p.release = 5.0f; p.damping = 0.5f; p.stiffness = 0.0f;
+        p.vibratoRate = 3.0f; p.vibratoDepth = 0.05f; p.atToBreath = 0.35f; p.bodyMix = 0.1f; p.levelDb = -4.0f; p.drift = 0.4f; });
+
+    add ("Percussion", "Temple Gong", [] (Params& p) {
+        p.exciter = E::Pluck; p.resonator = R::Gong;
+        p.tone = 0.3f; p.noise = 0.1f; p.position = 0.8f; p.decay = 9.0f; p.release = 5.0f; p.damping = 0.6f; p.stiffness = 0.15f;
+        p.vibratoDepth = 0.0f; p.bodyMix = 0.2f; p.bodySize = 0.9f; p.levelDb = -12.0f; p.polyVoices = 32; p.drift = 0.25f; });
+
+    add ("Percussion", "Crash Gong", [] (Params& p) {
+        p.exciter = E::Pluck; p.resonator = R::Gong;
+        p.tone = 0.45f; p.noise = 0.2f; p.position = 0.35f; p.decay = 7.0f; p.release = 5.0f; p.damping = 0.25f; p.stiffness = 0.9f;
+        p.vibratoDepth = 0.0f; p.bodyMix = 0.1f; p.bodySize = 0.8f; p.levelDb = -7.0f; p.velocitySens = 0.9f; p.polyVoices = 32; p.drift = 0.25f; });
+
+    add ("Percussion", "Bowed Gong", [] (Params& p) {
+        p.exciter = E::Bow; p.resonator = R::Gong;
+        p.tone = 0.55f; p.pressure = 0.6f; p.noise = 0.25f; p.attack = 0.5f; p.bite = 0.4f;
+        p.position = 0.4f; p.decay = 6.0f; p.release = 4.0f; p.damping = 0.4f; p.stiffness = 0.6f;
+        p.vibratoDepth = 0.05f; p.atToBreath = 0.4f; p.atToStrange = 0.35f; p.bodyMix = 0.2f; p.bodySize = 0.8f; p.levelDb = -3.0f; p.drift = 0.45f; });
+
+    add ("Percussion", "Drum Horn", [] (Params& p) {
+        p.exciter = E::Lips; p.resonator = R::Drum;
+        p.tone = 0.5f; p.pressure = 0.55f; p.noise = 0.2f; p.attack = 0.05f; p.bite = 0.6f;
+        p.position = 0.5f; p.decay = 0.8f; p.release = 0.3f; p.damping = 0.4f; p.growl = 0.15f;
+        p.vibratoDepth = 0.1f; p.atToBreath = 0.4f; p.voiceMode = M::Legato; p.glide = 0.06f; p.bodyMix = 0.4f; p.bodySize = 0.8f; p.levelDb = -3.0f; p.drift = 0.35f; });
+
+    add ("Percussion", "Shattered Bell", [] (Params& p) {
+        p.exciter = E::Pluck; p.resonator = R::Bell;
+        p.tone = 0.7f; p.noise = 0.1f; p.position = 0.2f; p.decay = 6.0f; p.release = 5.0f; p.damping = 0.4f; p.stiffness = 0.2f; p.strange = 0.65f;
+        p.atToStrange = 0.35f; p.vibratoDepth = 0.0f; p.bodyMix = 0.2f; p.levelDb = -6.0f; p.polyVoices = 32; p.drift = 0.3f; });
+
     return list;
 }
 

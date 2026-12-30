@@ -93,6 +93,20 @@ void ModelView::findPartials()
 {
     data.partials.clear();
     const Voice& v = voice;
+    if (v.modal)
+    {
+        float strongest = 1.0e-9f;
+        for (int k = 0; k < ModalBank::kModes; ++k)
+        {
+            const auto m = v.bank.mode (k);
+            if (m.ratio <= 0.0f || m.ratio > ModelViewData::kMaxRatio) continue;
+            data.partials.push_back ({ m.ratio, m.level, std::min (Partial::kEndless, m.ring) });
+            strongest = std::max (strongest, m.level);
+        }
+        for (auto& part : data.partials)
+            part.level = std::min (0.0f, 20.0f * std::log10 (std::max (1.0e-9f, part.level) / strongest));
+        return;
+    }
     const bool single = ! v.twoSegment;
 
     struct Response { cd loop; double level; };

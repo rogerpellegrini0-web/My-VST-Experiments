@@ -21,13 +21,13 @@
 using namespace filament;
 
 static const char* kExcNames[] = { "pluck", "bow", "reed", "lips", "jet" };
-static const char* kResNames[] = { "string", "cyl", "cone", "open", "horn" };
+static const char* kResNames[] = { "string", "cyl", "cone", "open", "horn", "drum", "bell", "gong" };
 
 // The classic pairings must be in tune across the keyboard; every other pairing must be
 // stable and is reported for information.
 static bool isClassic (int e, int r)
 {
-    return (e == 0) || (e == 1 && r == 0) || (e == 2 && (r == 1 || r == 2)) || (e == 3 && r == 4) || (e == 4 && r == 3);
+    return (e == 0 && r < 5) || (e == 1 && r == 0) || (e == 2 && (r == 1 || r == 2)) || (e == 3 && r == 4) || (e == 4 && r == 3);
 }
 
 static Params comboParams (int e, int r)
@@ -130,10 +130,18 @@ static float peakOf (const std::vector<float>& v, size_t a = 0, size_t b = SIZE_
 int main (int argc, char** argv)
 {
     const std::string outDir = argc > 1 ? argv[1] : ".";
-    const bool verbose = argc > 2;
+    // `filament_render_test <dir> <part> <parts>` runs every parts-th section only, so that the
+    // suite can be spread over several processes; without them it runs everything
+    const bool split = argc == 4;
+    const bool verbose = argc == 3;
+    const int part = split ? std::atoi (argv[2]) : 0, parts = split ? std::max (1, std::atoi (argv[3])) : 1;
+    int section = 0;
+    auto inThisPart = [&] { return section++ % parts == part; };
     int failures = 0;
 
     // ---------------------------------------------------------------- tuning
+    if (inThisPart())
+    {
     std::printf ("== Tuning, classic pairings (cents error) ==\n");
     const int notes[] = { 28, 40, 52, 64, 76, 88, 96 };
     for (double fs : { 44100.0, 48000.0, 96000.0 })
@@ -172,8 +180,11 @@ int main (int argc, char** argv)
             std::printf ("\n");
         }
     }
+    }
 
     // ---------------------------------------------------------------- full matrix
+    if (inThisPart())
+    {
     std::printf ("\n== All pairings at 48 kHz: cents error @ A2/A3/A4, RMS (dBFS) @ A3 ==\n");
     std::printf ("%-12s", "");
     for (int r = 0; r < kNumResonators; ++r) std::printf ("| %-29s", kResNames[r]);
@@ -217,8 +228,11 @@ int main (int argc, char** argv)
             std::printf (" },   // %s\n", kExcNames[e]);
         }
     }
+    }
 
     // ---------------------------------------------------------------- release / levels
+    if (inThisPart())
+    {
     std::printf ("\n== Voice release (48 kHz, A3) ==\n");
     for (int e = 0; e < kNumExciters; ++e)
     for (int r = 0; r < kNumResonators; ++r)
@@ -230,8 +244,11 @@ int main (int argc, char** argv)
         if (bad) { ++failures; std::printf ("%s/%s: voices left %d FAIL\n", kExcNames[e], kResNames[r], eng.activeVoiceCount()); }
     }
     std::printf ("all pairings checked\n");
+    }
 
     // ---------------------------------------------------------------- stress
+    if (inThisPart())
+    {
     std::printf ("\n== Stress: 400 random notes per exciter, random resonators + extreme params ==\n");
     for (int e = 0; e < kNumExciters; ++e)
     {
@@ -270,8 +287,11 @@ int main (int argc, char** argv)
         if (! finite) ++failures;
         std::printf ("%-6s finite %s  peak %.3f\n", kExcNames[e], finite ? "yes" : "NO", pk);
     }
+    }
 
     // ---------------------------------------------------------------- playing modes
+    if (inThisPart())
+    {
     std::printf ("\n== Mono / legato / glide / expression ==\n");
     {
         const double fs = 48000.0;
@@ -350,8 +370,11 @@ int main (int argc, char** argv)
         check (std::fabs (pitchAt (L, 0.75) - 300.0) < 10.0, "legato pluck: hammer-on changes pitch");
         check (rmsAt (L, 0.60, 0.65) < monoLevel, "legato pluck: softer than a re-pluck");
     }
+    }
 
     // ---------------------------------------------------------------- strange knob
+    if (inThisPart())
+    {
     std::printf ("\n== Strange knob ==\n");
     {
         const double fs = 48000.0;
@@ -408,8 +431,11 @@ int main (int argc, char** argv)
         check (h0 < 3.0, "strange 0 %: harmonic partials");
         check (h5 > 20.0, "strange 50 %: clearly inharmonic partials");
     }
+    }
 
     // ---------------------------------------------------------------- buzz + sympathetic strings
+    if (inThisPart())
+    {
     std::printf ("\n== Bridge buzz and sympathetic strings ==\n");
     {
         const double fs = 48000.0;
@@ -509,8 +535,11 @@ int main (int argc, char** argv)
         std::printf ("  sympathetic ring, right-minus-left: D3 %+.1f dB, A3 %+.1f dB\n", dBal, aBal);
         check (dBal < -1.0 && aBal > 1.0, "sympathetic: low strings left, high strings right");
     }
+    }
 
     // ---------------------------------------------------------------- polyphony
+    if (inThisPart())
+    {
     std::printf ("\n== Polyphony ==\n");
     for (int limit : { 16, 32, 64 })
     {
@@ -523,8 +552,11 @@ int main (int argc, char** argv)
         if (! ok) ++failures;
         std::printf ("  Poly %d, 72 held notes: at most %d voices sounding %s\n", limit, most, ok ? "ok" : "FAIL");
     }
+    }
 
     // ---------------------------------------------------------------- Filament Sympathetic (effect)
+    if (inThisPart())
+    {
     std::printf ("\n== Filament Sympathetic effect ==\n");
     {
         const double fs = 48000.0;
@@ -688,8 +720,11 @@ int main (int argc, char** argv)
             check (sw, "switching Key / MIDI mode while playing: stable");
         }
     }
+    }
 
     // ---------------------------------------------------------------- sampled exciters
+    if (inThisPart())
+    {
     std::printf ("\n== Sampled exciters ==\n");
     {
         const double fs = 48000.0;
@@ -791,8 +826,64 @@ int main (int argc, char** argv)
             check (fine, "all samples at all pitches, many pairings: stable");
         }
     }
+    }
+
+    // ---------------------------------------------------------------- drum, bell, gong
+    if (inThisPart())
+    {
+    std::printf ("\n== Drum, bell, gong ==\n");
+    {
+        const double fs = 48000.0;
+        auto check = [&] (bool ok, const char* what) { if (! ok) ++failures; std::printf ("  %-58s %s\n", what, ok ? "ok" : "FAIL"); };
+        auto strike = [&] (Params p, int note, float vel, double seconds) { Engine eng; eng.prepare (fs, 256); eng.setParams (p); return renderNote (eng, note, vel, fs, seconds, 0.0).L; };
+        auto tone = [&] (const std::vector<float>& x, double t0, double seconds, double f) {
+            double re = 0, im = 0; const int a = (int) (t0 * fs), n = (int) (seconds * fs);
+            for (int i = 0; i < n; ++i) { const double w = 0.5 - 0.5 * std::cos (2.0 * (double) kPi * i / n), ph = 2.0 * (double) kPi * f * i / fs; re += w * x[(size_t) (a + i)] * std::cos (ph); im += w * x[(size_t) (a + i)] * std::sin (ph); }
+            return std::sqrt (re * re + im * im) / n; };
+        auto peakNear = [&] (const std::vector<float>& x, double t0, double seconds, double f, double cents) {
+            double best = 0, at = 0; for (double c = -cents; c <= cents; c += 2.0) { const double l = tone (x, t0, seconds, f * std::exp2 (c / 1200.0)); if (l > best) { best = l; at = c; } } return at; };
+        auto high = [&] (const std::vector<float>& x, double t0, double t1) {   // RMS above ~3 kHz, dB
+            const double r = std::exp (-2.0 * (double) kPi * 3000.0 / fs); double x1 = 0, y1 = 0, y2 = 0, z1 = 0, e = 1e-20;
+            for (int i = 0; i < (int) (t1 * fs); ++i) { const double v = x[(size_t) i], y = r * (y1 + v - x1), z = r * (z1 + y - y2); x1 = v; y1 = y; y2 = y; z1 = z; if (i >= (int) (t0 * fs)) e += z * z; }
+            return 10.0 * std::log10 (e / ((t1 - t0) * fs)); };
+
+        double worst = 0;
+        for (int r = 5; r < 8; ++r) for (int e = 0; e < kNumExciters; ++e) for (int note : { 45, 57, 69 })
+        {
+            Params p = comboParams (e, r); p.vibratoDepth = 0; p.bodyMix = 0;
+            const double f = 440.0 * std::exp2 ((note - 69) / 12.0), c = peakNear (strike (p, note, 0.6f, 1.6), 1.0, 0.5, f, 100);
+            worst = std::max (worst, std::fabs (c));
+        }
+        std::printf ("  struck, bowed and blown: the note's own mode is at most %.0f cents off\n", worst);
+        check (worst <= 16.0, "in tune with every exciter");
+
+        Params tom = comboParams (0, 5); tom.decay = 1.0f; tom.bodyMix = 0; tom.vibratoDepth = 0; tom.velocitySens = 1.0f;
+        const auto hard = strike (tom, 45, 1.0f, 1.2), soft = strike (tom, 45, 0.3f, 1.2);
+        const double drop = peakNear (hard, 0.0, 0.12, 110, 300) - peakNear (hard, 0.7, 0.3, 110, 300), softDrop = peakNear (soft, 0.0, 0.12, 110, 300) - peakNear (soft, 0.7, 0.3, 110, 300);
+        std::printf ("  tom: pitch falls %.0f cents after a hard hit, %.0f after a soft one\n", drop, softDrop);
+        check (drop > 20.0 && drop < 200.0 && softDrop < 0.5 * drop, "drum: hard hits start sharp and fall");
+
+        auto snares = tom; snares.buzz = 0.8f;
+        check (high (strike (snares, 45, 0.8f, 0.5), 0.05, 0.2) > high (strike (tom, 45, 0.8f, 0.5), 0.05, 0.2) + 12.0, "drum: Buzz adds snares");
+
+        Params gong = comboParams (0, 7); gong.decay = 8; gong.damping = 0.25f; gong.bodyMix = 0; gong.vibratoDepth = 0; gong.velocitySens = 1.0f; gong.tone = 0.4f; gong.stiffness = 0.9f;
+        auto plain = gong; plain.stiffness = 0.0f;
+        const auto crash = strike (gong, 40, 1.0f, 1.5), dry = strike (plain, 40, 1.0f, 1.5);
+        std::printf ("  gong, above 3 kHz: %.1f dB at the hit, %.1f dB after 0.3 s (without Bloom %.1f)\n", high (crash, 0.0, 0.03), high (crash, 0.2, 0.4), high (dry, 0.2, 0.4));
+        check (high (crash, 0.2, 0.4) > high (dry, 0.2, 0.4) + 6.0 && high (crash, 0.2, 0.4) > high (crash, 0.0, 0.03), "gong: the crash swells after the hit");
+        // the big modes' own loudness is that of the gong without Bloom
+        auto all = [&] (const std::vector<float>& x) { double e = 1e-20; for (int i = (int) (0.2 * fs); i < (int) (0.4 * fs); ++i) e += (double) x[(size_t) i] * x[(size_t) i]; return 10.0 * std::log10 (e / (0.2 * fs)); };
+        gong.levelDb = plain.levelDb = -24.0f;   // clear of the output stage's soft clipping
+        const double louder   = all (strike (plain, 40, 1.0f, 0.5)) - all (strike (plain, 40, 0.4f, 0.5));
+        const double brighter = high (strike (gong, 40, 1.0f, 0.5), 0.2, 0.4) - high (strike (gong, 40, 0.4f, 0.5), 0.2, 0.4);
+        std::printf ("  gong hit hard instead of softly: big modes %.1f dB louder, crash %.1f dB\n", louder, brighter);
+        check (brighter > 1.5 * louder, "gong: hard hits crash out of proportion");
+    }
+    }
 
     // ---------------------------------------------------------------- drift
+    if (inThisPart())
+    {
     std::printf ("\n== Drift ==\n");
     {
         const double fs = 48000.0;
@@ -893,8 +984,11 @@ int main (int argc, char** argv)
             }
         check (stable, "all pairings, Drift and Rate moving: stable");
     }
+    }
 
     // ---------------------------------------------------------------- velocity -> bite
+    if (inThisPart())
+    {
     std::printf ("\n== Velocity to Bite ==\n");
     {
         const double fs = 48000.0;
@@ -917,8 +1011,11 @@ int main (int argc, char** argv)
         if (! (std::fabs (off3 - off10) < 0.015 && on3 > on10 + 0.03)) ++failures;
         std::printf ("  %-58s %s\n", "Vel->Bite: hard notes start faster than soft ones", (std::fabs (off3 - off10) < 0.015 && on3 > on10 + 0.03) ? "ok" : "FAIL");
     }
+    }
 
     // ---------------------------------------------------------------- presets
+    if (inThisPart())
+    {
     std::printf ("\n== Factory presets (phrase G3 C4 G4 C5; no pressure / full pressure) ==\n");
     for (const auto& preset : factoryPresets())
     {
@@ -934,7 +1031,7 @@ int main (int argc, char** argv)
             Engine eng; eng.prepare (fs, 512); eng.setParams (pp);
             eng.setChannelPressure (pass == 0 ? 0.0f : 1.0f);   // (pass 2 also uses full pressure)
             const int notes[] = { 55, 60, 67, 72 };
-            const int perNote = (int) (0.7 * fs), total = perNote * 4 + (int) (5.0 * fs);
+            const int perNote = (int) (0.7 * fs), total = perNote * 4 + (int) ((isModal (preset.params.resonator) ? 45.0 : 5.0) * fs);
             std::vector<float> L ((size_t) total + 512), R ((size_t) total + 512);
             double sum = 0; int count = 0;
             for (int pos = 0; pos < total; pos += 512)
@@ -943,13 +1040,15 @@ int main (int argc, char** argv)
                 if (pos % perNote < 512 && k < 4) { if (k > 0) eng.noteOff (notes[k - 1]); eng.noteOn (notes[k], 0.8f); }
                 if (k == 4 && pos % perNote < 512) eng.noteOff (notes[3]);
                 eng.render (L.data() + pos, R.data() + pos, 512);
+                if (k > 4 && eng.activeVoiceCount() == 0) break;   // (bells ring for long; stop once silent)
             }
             for (int k = 0; k < 4; ++k)
             {
-                const int a = k * perNote + (int) (0.25 * fs), len = (int) (0.35 * fs);
+                const bool struck = preset.params.resonator == Resonator::Drum && preset.params.exciter == Exciter::Pluck;   // soon over
+                const int a = k * perNote + (int) ((struck ? 0.0 : 0.25) * fs), len = (int) ((struck ? 0.15 : 0.35) * fs);
                 double r = 0; for (int i = a; i < a + len; ++i) r += (double) L[(size_t) i] * L[(size_t) i];
                 sum += r / len; ++count;
-                if (std::string (preset.category) != "Strange" && pass == 2)
+                if (std::string (preset.category) != "Strange" && ! isModal (preset.params.resonator) && pass == 2)
                 {
                     const double expected = 440.0 * std::pow (2.0, (notes[k] - 69) / 12.0);
                     const double c = 1200.0 * std::log2 (estimatePitch (L.data() + a, len, fs) / expected);
@@ -981,7 +1080,7 @@ int main (int argc, char** argv)
             }
             settle /= n;
         }
-        const bool pitched = std::string (preset.category) != "Strange";
+        const bool pitched = std::string (preset.category) != "Strange" && ! isModal (preset.params.resonator);
         const bool ok = finite && released && levels[0] > -38.0 && levels[1] > -38.0
                         && levels[0] < -5.0 && levels[1] < -5.0 && (! pitched || worstCents < 15.0) && settle < 0.2;
         if (! ok) ++failures;
@@ -990,8 +1089,11 @@ int main (int argc, char** argv)
                      settle > 0 ? (std::string ("speaks in ") + std::to_string ((int) std::lround (settle * 1000)) + " ms").c_str() : "                ",
                      ok ? "ok" : "FAIL");
     }
+    }
 
     // ---------------------------------------------------------------- demos
+    if (inThisPart())
+    {
     std::printf ("\n== Writing demo WAVs to %s ==\n", outDir.c_str());
     struct Demo { const char* name; int e, r; float attack, vib, body; };
     const Demo demos[] = {
@@ -1033,6 +1135,7 @@ int main (int argc, char** argv)
         const std::string path = outDir + "/demo_" + dm.name + ".wav";
         writeWav (path, L, R, (int) fs);
         std::printf ("%s  (peak %.3f)\n", path.c_str(), peakOf (L));
+    }
     }
 
     std::printf ("\n%s (%d failure%s)\n", failures ? "FAILED" : "PASSED", failures, failures == 1 ? "" : "s");
