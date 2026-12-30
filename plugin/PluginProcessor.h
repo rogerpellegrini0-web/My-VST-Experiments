@@ -8,6 +8,7 @@
 #include "Presets.h"
 
 class FilamentProcessor final : public juce::AudioProcessor,
+                                public juce::VST3ClientExtensions,
                                 private juce::AudioProcessorValueTreeState::Listener,
                                 private juce::AsyncUpdater
 {
@@ -20,6 +21,12 @@ public:
     bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     using AudioProcessor::processBlock;
+
+    // The audio input is a side-chain (another track as the exciter), not a main input: this is
+    // what makes Cubase show its Side-Chain button on the instrument.
+    juce::VST3ClientExtensions* getVST3ClientExtensions() override { return this; }
+    bool getPluginHasMainInput() const override { return false; }
+    bool sideChainConnected() const { auto* bus = getBus (true, 0); return bus != nullptr && bus->isEnabled(); }
 
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
@@ -68,6 +75,7 @@ public:
     std::shared_ptr<const DisplaySample> getDisplaySample() const;   // a copy the audio thread never touches
     filament::Params readParams() const;
     filament::OutputScope scope;                // the finished output, for the live display
+    filament::OutputScope liveScope;            // the side-chain input
     std::atomic<int>   lastNote { 57 };         // the last note played (A2 in Cubase) ...
     std::atomic<float> lastVelocity { 0.8f };   // ... and how hard
 
@@ -103,6 +111,7 @@ private:
 
     filament::Engine engine;
     juce::AudioBuffer<float> scratch;   // second channel when the host gives us mono out
+    juce::AudioBuffer<float> liveIn;    // the side-chain, mixed to mono
 
     struct Raw
     {
@@ -119,6 +128,8 @@ private:
         std::atomic<float>* exSmpLevel {};
         std::atomic<float>* exSmpPitch {};
         std::atomic<float>* exSmpLength {};
+        std::atomic<float>* liveGain {};
+        std::atomic<float>* liveOpen {};
         std::atomic<float>* decay {};
         std::atomic<float>* damping {};
         std::atomic<float>* stiffness {};

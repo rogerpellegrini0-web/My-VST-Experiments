@@ -881,6 +881,104 @@ int main (int argc, char** argv)
     }
     }
 
+    // ---------------------------------------------------------------- live input
+    if (inThisPart())
+    {
+    std::printf ("\n== Live Input: another track as the exciter ==\n");
+    {
+        const double fs = 48000.0;
+        auto check = [&] (bool ok, const char* what) { if (! ok) ++failures; std::printf ("  %-66s %s\n", what, ok ? "ok" : "FAIL"); };
+        auto db = [&] (const std::vector<float>& x, double a, double b) { double e = 1e-20; for (int i = (int) (a * fs); i < (int) (b * fs); ++i) e += (double) x[(size_t) i] * x[(size_t) i]; return 10.0 * std::log10 (e / ((b - a) * fs)); };
+        auto saw = [&] (double note, float level, double from, double to, double total) {
+            std::vector<float> x ((size_t) (total * fs)); const double f = 440.0 * std::exp2 ((note - 69.0) / 12.0);
+            for (size_t i = 0; i < x.size(); ++i) { const double t = (double) i / fs, ph = f * t; if (t >= from && t < to) x[i] = level * (float) (2.0 * (ph - std::floor (ph)) - 1.0); }
+            return x; };
+        struct Ev { double t; int note; bool on; };
+        // `block`: the host's block size; the input is handed over block by block like in the plugin
+        auto play = [&] (const Params& p, const std::vector<float>* in, std::vector<Ev> evs, double total, int block, int* voicesLeft = nullptr) {
+            Engine eng; eng.prepare (fs, block); eng.setParams (p);
+            const int n = (int) (total * fs); std::vector<float> L ((size_t) n), R ((size_t) n);
+            for (int pos = 0; pos < n; )
+            {
+                int len = std::min (block - pos % block, n - pos);
+                for (auto& e : evs) { const int at = (int) (e.t * fs); if (at == pos) { if (e.on) eng.noteOn (e.note, 0.8f); else eng.noteOff (e.note); } else if (at > pos && at < pos + len) len = at - pos; }
+                if (in != nullptr) eng.setLiveInput (in->data() + pos);
+                eng.render (L.data() + pos, R.data() + pos, len);
+                pos += len;
+            }
+            if (voicesLeft != nullptr) *voicesLeft = eng.activeVoiceCount();
+            return L; };
+        auto setup = [&] (int e, int r) { Params p = comboParams (e, r); p.vibratoDepth = 0; p.bodyMix = 0; p.exSample = (int) ExSample::Live; p.exSampleLevel = 1.0f; p.decay = 3.0f; return p; };
+
+        const auto same = saw (50, 0.3f, 0.0, 9.0, 1.5);
+        const Params str = setup (0, 0);
+        const auto on = play (str, &same, { { 0, 50, true } }, 1.5, 512);
+        check (db (on, 0.5, 1.5) > -25.0 && allFinite (on), "a held note sounds with the other track");
+        check (std::fabs (1200.0 * std::log2 (estimatePitch (on.data() + 48000, 12000, fs) / (440.0 * std::exp2 (-19.0 / 12.0)))) < 5.0, "in tune");
+        check (db (play (str, nullptr, { { 0, 50, true } }, 1.5, 512), 0.0, 1.5) < -150.0, "nothing connected: silent");
+        check (db (play (str, &same, {}, 1.5, 512), 0.0, 1.5) < -150.0, "no key: nothing gets through");
+        const auto small = play (str, &same, { { 0, 50, true } }, 1.5, 64);
+        double diff = 0; for (size_t i = 0; i < on.size(); ++i) diff = std::max (diff, (double) std::fabs (on[i] - small[i]));
+        check (diff < 1e-4, "the host's block size makes no difference");
+        {
+            Params off = str; off.exSample = 0; off.exSampleLevel = 0.7f;
+            check (play (off, &same, { { 0, 50, true } }, 1.0, 512) == play (off, nullptr, { { 0, 50, true } }, 1.0, 512), "Sample not on Live Input: the side-chain is ignored");
+        }
+        const auto quiet = saw (50, 0.03f, 0.0, 9.0, 1.5), loud = saw (50, 1.0f, 0.0, 9.0, 1.5);
+        const double lq = db (play (str, &quiet, { { 0, 50, true } }, 1.5, 512), 0.5, 1.5), ll = db (play (str, &loud, { { 0, 50, true } }, 1.5, 512), 0.5, 1.5);
+        std::printf ("  track at -30 dBFS: %.1f dB; at 0 dBFS: %.1f dB\n", lq, ll);
+        check (std::fabs (lq - ll) < 2.0, "the other track's fader hardly matters");
+        {
+            // ... but its dynamics do: the same input, played 20 dB softer after a loud start
+            auto dyn = saw (56, 0.5f, 0.0, 9.0, 3.0); for (size_t i = (size_t) (1.5 * fs); i < dyn.size(); ++i) dyn[i] *= 0.1f;
+            Params p = str; p.decay = 0.5f;
+            const auto x = play (p, &dyn, { { 0, 50, true } }, 3.0, 512);
+            const double drop = db (x, 1.0, 1.4) - db (x, 2.4, 2.9);
+            std::printf ("  a passage 20 dB softer comes out %.1f dB softer\n", drop);
+            check (drop > 14.0 && drop < 26.0, "soft passages on it stay soft");
+        }
+
+        // all pairings, in and out of tune
+        double lo = 99, hi = -99, peak = 0; bool fin = true;
+        for (int e = 0; e < kNumExciters; ++e) for (int r = 0; r < kNumResonators; ++r) for (double interval : { 0.0, 7.0, 6.3 })
+        {
+            const auto in = saw (50 + interval, 0.4f, 0.0, 9.0, 1.5);
+            const auto x = play (setup (e, r), &in, { { 0, 50, true } }, 1.5, 512);
+            fin = fin && allFinite (x); const double l = db (x, 0.5, 1.5); lo = std::min (lo, l); hi = std::max (hi, l); peak = std::max (peak, (double) peakOf (x));
+        }
+        std::printf ("  40 pairings, three intervals: %.1f .. %.1f dB\n", lo, hi);
+        check (fin && lo > -40.0 && hi < -3.0, "every pairing sounds and stays under control");
+
+        // a key held while the other track is still silent
+        {
+            const auto late = saw (50, 0.3f, 1.5, 9.0, 3.0);
+            const auto x = play (str, &late, { { 0, 50, true } }, 3.0, 512);
+            check (db (x, 0.5, 1.4) < -100.0 && db (x, 2.0, 3.0) > -25.0, "a key held in silence sounds once the other track plays");
+        }
+        // letting go
+        {
+            const auto in = saw (50, 0.3f, 0.0, 9.0, 4.0); int left = -1;
+            Params p = str; p.release = 0.3f;
+            const auto x = play (p, &in, { { 0, 50, true }, { 1.0, 50, false } }, 4.0, 512, &left);
+            check (db (x, 2.0, 2.5) < db (x, 0.5, 1.0) - 40.0 && left == 0, "With Keys: ends when the key is let go");
+            p.liveAlways = true;
+            const auto y = play (p, &in, { { 0, 50, true }, { 1.0, 50, false } }, 4.0, 512, &left);
+            check (std::fabs (db (y, 3.0, 4.0) - db (y, 0.5, 1.0)) < 3.0 && left == 1, "Always: goes on after the key is let go");
+            play (p, &in, { { 0, 50, true }, { 0, 57, true }, { 0.5, 50, false }, { 0.5, 57, false }, { 1.0, 62, true }, { 1.2, 62, false } }, 4.0, 512, &left);
+            check (left == 1, "Always: the next note replaces the last chord");
+            Engine eng; eng.prepare (fs, 256); eng.setParams (p); eng.noteOn (50, 0.8f); eng.noteOff (50);
+            std::vector<float> L (256), R (256);
+            auto run = [&] (double sec) { for (int i = 0; i < (int) (sec * fs / 256); ++i) { eng.setLiveInput (in.data()); eng.render (L.data(), R.data(), 256); } };
+            run (0.5); const bool open = eng.activeVoiceCount() == 1;
+            p.liveAlways = false; eng.setParams (p); run (3.0);
+            check (open && eng.activeVoiceCount() == 0, "Always switched off: everything ends");
+            p.liveAlways = true; p.voiceMode = VoiceMode::Legato; eng.setParams (p); eng.noteOn (50, 0.8f); eng.noteOff (50); run (2.0);
+            const bool legatoOpen = eng.activeVoiceCount() == 1; eng.allNotesOff(); run (3.0);
+            check (legatoOpen && eng.activeVoiceCount() == 0, "Always in Legato; All Notes Off ends it");
+        }
+    }
+    }
+
     // ---------------------------------------------------------------- drift
     if (inThisPart())
     {
@@ -1039,7 +1137,16 @@ int main (int argc, char** argv)
                 const int k = pos / perNote;
                 if (pos % perNote < 512 && k < 4) { if (k > 0) eng.noteOff (notes[k - 1]); eng.noteOn (notes[k], 0.8f); }
                 if (k == 4 && pos % perNote < 512) eng.noteOff (notes[3]);
+                // Live Input: a sawtooth on the other track, playing the same notes
+                float saw[512];
+                if (pp.exSample == (int) ExSample::Live)
+                {
+                    const double f = 440.0 * std::exp2 ((notes[std::min (k, 3)] - 69) / 12.0);
+                    for (int i = 0; i < 512; ++i) { const double ph = f * (pos + i) / fs; saw[i] = k < 4 ? 0.2f * (float) (2.0 * (ph - std::floor (ph)) - 1.0) : 0.0f; }
+                    eng.setLiveInput (saw);
+                }
                 eng.render (L.data() + pos, R.data() + pos, 512);
+                if (k == 4 && pos % perNote < 512 && pp.liveAlways) { pp.liveAlways = false; eng.setParams (pp); }   // (stays open by design)
                 if (k > 4 && eng.activeVoiceCount() == 0) break;   // (bells ring for long; stop once silent)
             }
             for (int k = 0; k < 4; ++k)

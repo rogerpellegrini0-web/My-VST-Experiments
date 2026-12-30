@@ -20,6 +20,7 @@ struct VoiceMod
     float wheel      = 0.0f;   // 0..1
     float expression = 1.0f;   // drive multiplier from aftertouch / breath / wheel (0..1)
     float strangeAdd = 0.0f;   // extra Strange from aftertouch (0..1)
+    const float* live = nullptr;   // Live Input for this block, levelled; null = none
 };
 
 // One voice: an Exciter driving a Resonator through a scattering junction.
@@ -67,6 +68,8 @@ private:
     float excite (float incoming) noexcept;
     void startSample (const Params& p);
     float sampleTick() noexcept;
+    float liveTick() noexcept;
+    void  updateLive (const Params& p, int chunk) noexcept;
     void varyNote (const Params& p) noexcept;
     void updateDrift (const Params& p, int chunk) noexcept;
     void renderSamples (float* out, int n) noexcept;
@@ -144,6 +147,12 @@ private:
     bool  smpOn = false;
     float smpPos = 0.0f, smpRate = 1.0f, smpEnd = 0.0f, smpFadeStart = 0.0f, smpLevel = 0.0f;
     OnePoleLP smpLp;                              // velocity brightness
+
+    // Live Input: another track drives the resonator while the key is down
+    const float* liveIn = nullptr;                // next sample of the block; null = none
+    float liveGain = 0.0f, liveTarget = 0.0f, liveCoef = 0.01f;
+    float liveLevel = 0.0f;                       // how loud the input has just been (RMS)
+    float liveEase = 1.0f;                        // eases off once the resonator is well under way
 
     // Bite: onset transient of sustained exciters
     float onset = 1.0f;                           // 1 at note start, decays over ~35 ms

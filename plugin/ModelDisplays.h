@@ -63,6 +63,26 @@ private:
     juce::Colour colour { juce::Colours::orange };
 };
 
+// The side-chain as it arrives, in place of the exciter display while the sample is Live Input.
+class LiveInputDisplay final : public juce::Component, private juce::Timer
+{
+public:
+    explicit LiveInputDisplay (FilamentProcessor&);
+    ~LiveInputDisplay() override;
+    void paint (juce::Graphics&) override;
+    void visibilityChanged() override;
+    void setAccent (juce::Colour c) { if (c != colour) { colour = c; repaint(); } }
+
+private:
+    void timerCallback() override;
+    FilamentProcessor& processor;
+    filament::ScopeReader reader;
+    filament::ScopeReader::Frame frame;
+    float zoom = 1.0f;
+    bool watching = false;
+    juce::Colour colour { juce::Colours::orange };
+};
+
 // Owns the displays and redraws the first two when a control, the last played note or the user
 // sample has changed.
 class ModelDisplays final : public juce::Component
@@ -76,6 +96,7 @@ private:
     FilamentProcessor& processor;
     filament::ModelView view { 48000.0 };
     ExciterDisplay exciter;
+    LiveInputDisplay liveInput;
     ResonatorDisplay resonator;
     OutputDisplay output;
     std::vector<float> shown;   // the settings the picture was made with

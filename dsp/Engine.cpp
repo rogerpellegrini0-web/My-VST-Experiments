@@ -6,6 +6,8 @@ namespace filament
 
 namespace
 {
+    constexpr float kLiveQuietest = 0.02f;   // Live Input quieter than -34 dBFS isn't brought up to full level
+
     struct Mode { float freq, q, gain; };
 
     // Loosely based on measured guitar/violin body responses (air mode, main wood
@@ -137,6 +139,10 @@ void Engine::prepare (double sampleRate, int maxBlockSize)
     mono.assign ((size_t) std::max (1, maxBlockSize), 0.0f);
     symL.assign (mono.size(), 0.0f);
     symR.assign (mono.size(), 0.0f);
+    live.assign (mono.size(), 0.0f);
+    liveDc.setup (fs, 12.0f);
+    liveDc.reset();
+    livePeak = kLiveQuietest;
     sympathetic.prepare (fs);
     body.prepare (fs);
     dcL.setup (fs, 12.0f);
@@ -149,6 +155,7 @@ void Engine::reset()
     for (auto& v : voices) v.reset();
     sustained.fill (false);
     sustainDown = false;
+    keyDown.fill (false);
     numHeld = 0;
     monoReleasePending = false;
     polyPressure.fill (0.0f);
@@ -181,6 +188,44 @@ void Engine::setParams (const Params& p) noexcept
         sustained.fill (false);
     }
     params = p;
+    if (wasLatching && ! latching()) releaseLatched();
+    wasLatching = latching();
+}
+
+bool Engine::latching() const noexcept
+{
+    return params.liveAlways && params.exSample == (int) ExSample::Live && params.exSampleLevel > 0.0f;
+}
+
+// let go of notes that only "Always" keeps open
+void Engine::releaseLatched (int except) noexcept
+{
+    for (auto& v : voices)
+        if (v.isActive() && ! v.isStealing() && ! v.isReleased())
+        {
+            const int n = v.getNote();
+            if (n != except && ! keyDown[(size_t) n] && ! sustained[(size_t) n] && ! sustainDown) v.release();
+        }
+}
+
+// Brings the track to a standard level whatever its fader does. It follows the loudest the
+// track has been lately and forgets over many seconds, so accents, envelopes and filter sweeps
+// come through as played; in silence it waits.
+const float* Engine::levelLiveInput (int n) noexcept
+{
+    if (liveSource == nullptr || params.exSample != (int) ExSample::Live) return nullptr;
+    const float forget = std::exp (-1.0f / (10.0f * (float) fs));
+    const float trim = std::pow (10.0f, clampf (params.liveGainDb, -24.0f, 24.0f) / 20.0f);
+    for (int i = 0; i < n; ++i)
+    {
+        const float in = std::isfinite (liveSource[i]) ? clampf (liveSource[i], -8.0f, 8.0f) : 0.0f;
+        const float x = liveDc.process (in), size = std::fabs (x);
+        if (size > livePeak) livePeak = size;
+        else if (size > 0.01f * livePeak) livePeak = std::max (kLiveQuietest, livePeak * forget);
+        liveTrim += (trim - liveTrim) * 0.002f;
+        live[(size_t) i] = x / livePeak * liveTrim;
+    }
+    return live.data();
 }
 
 float Engine::expressionFor (int note) const noexcept
@@ -249,7 +294,7 @@ void Engine::monoNoteOff (int note)
         v.legatoTo (held[(size_t) numHeld - 1]);   // fall back to the key still held
     else if (sustainDown)
         monoReleasePending = true;
-    else
+    else if (! latching())
         v.release();
 }
 
@@ -259,6 +304,13 @@ void Engine::noteOn (int note, float velocity)
     if (velocity <= 0.0f) { noteOff (note); return; }
     sustained[(size_t) note] = false;
     polyPressure[(size_t) note] = 0.0f;
+    if (latching())
+    {
+        bool any = false;
+        for (bool k : keyDown) any = any || k;
+        if (! any && params.voiceMode == VoiceMode::Poly) releaseLatched (note);   // a new chord replaces the old one
+    }
+    keyDown[(size_t) note] = true;
 
     if (params.voiceMode != VoiceMode::Poly) { monoNoteOn (note, velocity); return; }
 
@@ -304,8 +356,10 @@ void Engine::noteOn (int note, float velocity)
 void Engine::noteOff (int note)
 {
     if (note < 0 || note > 127) return;
+    keyDown[(size_t) note] = false;
     if (params.voiceMode != VoiceMode::Poly) { monoNoteOff (note); return; }
     if (sustainDown) { sustained[(size_t) note] = true; return; }
+    if (latching()) return;
     for (auto& v : voices)
         if (v.isActive() && ! v.isStealing() && v.getNote() == note && ! v.isReleased())
             v.release();
@@ -317,7 +371,7 @@ void Engine::setSustain (bool down)
     if (! down && monoReleasePending)
     {
         monoReleasePending = false;
-        if (numHeld == 0) voices[0].release();
+        if (numHeld == 0 && ! latching()) voices[0].release();
     }
     if (! down)
         for (int n = 0; n < 128; ++n)
@@ -330,6 +384,7 @@ void Engine::allNotesOff()
     numHeld = 0;
     monoReleasePending = false;
     sustained.fill (false);
+    keyDown.fill (false);
     for (auto& v : voices)
         if (v.isActive()) v.release();
 }
@@ -346,12 +401,15 @@ void Engine::render (float* left, float* right, int numSamples)
     if ((int) mono.size() < numSamples)   // only if the host lied about the block size
     {
         mono.resize ((size_t) numSamples); symL.resize ((size_t) numSamples); symR.resize ((size_t) numSamples);
+        live.resize ((size_t) numSamples);
     }
     std::fill (mono.begin(), mono.begin() + numSamples, 0.0f);
 
     VoiceMod mod;
     mod.bendSemis = bend * params.bendRange;
     mod.wheel     = modWheel;
+    mod.live      = levelLiveInput (numSamples);
+    liveSource    = nullptr;
     for (auto& v : voices)
         if (v.isActive())
         {

@@ -77,6 +77,10 @@ public:
 
     void render (float* left, float* right, int numSamples);
 
+    // Another track as the exciter (ExSample::Live): mono input for the next render() call only.
+    // Null = none. The data must stay valid during that call.
+    void setLiveInput (const float* data) noexcept { liveSource = data; }
+
     int activeVoiceCount() const noexcept;
 
     // The loaded user sample for the sampled exciter (mono, at the engine's sample rate).
@@ -106,6 +110,17 @@ private:
     float pressureFor (int note) const noexcept;   // aftertouch-like sources, curved
     float strangeFor (int note) const noexcept;
     uint64_t stamp = 0;
+
+    // Live Input
+    const float* levelLiveInput (int numSamples) noexcept;
+    bool latching() const noexcept;                // "Always": released notes stay open ...
+    void releaseLatched (int except = -1) noexcept;   // ... until the next note
+    const float* liveSource = nullptr;
+    std::vector<float> live;
+    DCBlocker liveDc;
+    float livePeak = 0.0f, liveTrim = 1.0f;
+    std::array<bool, 128> keyDown {};
+    bool wasLatching = false;
 
     ExciterSampleLibrary samples;
     std::vector<float> mono, symL, symR;

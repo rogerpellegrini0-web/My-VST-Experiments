@@ -55,7 +55,7 @@ All pairings share these stages:
 
 ## Presets
 
-The preset menu at the top of the window (with ◀ ▶ to step through) has 62 factory sounds.
+The preset menu at the top of the window (with ◀ ▶ to step through) has 67 factory sounds.
 A `*` after the name means you've changed something since loading it. Your own
 sounds are saved with the Cubase project, and you can store them with Cubase's own preset
 save (the disk icon in the plugin window), which writes a `.vstpreset` file.
@@ -68,6 +68,7 @@ save (the disk icon in the plugin window), which writes a `.vstpreset` file.
 | **Sampled** | Commuted Guitar, Felt Piano, Rosin Violin, Slap Sax, Chiff Flute, Mallet Pipes, Tin Harp (see *Sampled exciters* below) |
 | **Living** | Living Guitar, Living Violin, Living Cello, Living Flute, Living Sax, Living Horn (see *Drift* below) |
 | **Percussion** | Concert Tom, Snare Drum, Deep Drum, Hand Drum, Church Bell, Hand Bells, Singing Bowl, Temple Gong, Crash Gong, Bowed Gong, Drum Horn, Shattered Bell |
+| **Live Input** | Live String, Live Horn, Live Bell, Live Gong, Live Drone (silent until another track is connected: see *Live Input* below) |
 
 The Sitar, Sarangi and Santoor use sympathetic strings tuned to C. Set *Key* to the key
 of your music. The Sitar plays in Legato mode, so overlapping notes slide (meend).
@@ -98,27 +99,29 @@ build applies it automatically.
 
 | # | Preset | # | Preset | # | Preset |
 |---|---|---|---|---|---|
-| 1 | Init | 22 | Plucked Horn | 43 | Mallet Pipes |
-| 2 | Nylon Guitar | 23 | Brass Strings | 44 | Tin Harp |
-| 3 | Steel Guitar | 24 | Air Clarinet | 45 | Living Guitar |
-| 4 | Concert Harp | 25 | Kazoo Reed | 46 | Living Violin |
-| 5 | Hammered Dulcimer | 26 | Bell Garden | 47 | Living Cello |
-| 6 | Cello | 27 | Gong Bloom | 48 | Living Flute |
-| 7 | Violin | 28 | Underwater Plates | 49 | Living Sax |
-| 8 | Clarinet | 29 | Glass Bow | 50 | Living Horn |
-| 9 | Alto Sax | 30 | Bowed Metal | 51 | Concert Tom |
-| 10 | Oboe | 31 | E-Bow Drone | 52 | Snare Drum |
-| 11 | Trumpet | 32 | Brass Scream | 53 | Deep Drum |
-| 12 | French Horn | 33 | Sax Growler | 54 | Hand Drum |
-| 13 | Flute | 34 | Broken Bugle | 55 | Church Bell |
-| 14 | Pan Pipe | 35 | Chaos Choir | 56 | Hand Bells |
-| 15 | Sitar | 36 | Jawari Halo | 57 | Singing Bowl |
-| 16 | Tanpura | 37 | Buzz Reed Drone | 58 | Temple Gong |
-| 17 | Sarangi | 38 | Commuted Guitar | 59 | Crash Gong |
-| 18 | Santoor | 39 | Felt Piano | 60 | Bowed Gong |
-| 19 | Dizi | 40 | Rosin Violin | 61 | Drum Horn |
-| 20 | Bowed Cone | 41 | Slap Sax | 62 | Shattered Bell |
-| 21 | Reed Fiddle | 42 | Chiff Flute |  |  |
+| 1 | Init | 24 | Air Clarinet | 47 | Living Cello |
+| 2 | Nylon Guitar | 25 | Kazoo Reed | 48 | Living Flute |
+| 3 | Steel Guitar | 26 | Bell Garden | 49 | Living Sax |
+| 4 | Concert Harp | 27 | Gong Bloom | 50 | Living Horn |
+| 5 | Hammered Dulcimer | 28 | Underwater Plates | 51 | Concert Tom |
+| 6 | Cello | 29 | Glass Bow | 52 | Snare Drum |
+| 7 | Violin | 30 | Bowed Metal | 53 | Deep Drum |
+| 8 | Clarinet | 31 | E-Bow Drone | 54 | Hand Drum |
+| 9 | Alto Sax | 32 | Brass Scream | 55 | Church Bell |
+| 10 | Oboe | 33 | Sax Growler | 56 | Hand Bells |
+| 11 | Trumpet | 34 | Broken Bugle | 57 | Singing Bowl |
+| 12 | French Horn | 35 | Chaos Choir | 58 | Temple Gong |
+| 13 | Flute | 36 | Jawari Halo | 59 | Crash Gong |
+| 14 | Pan Pipe | 37 | Buzz Reed Drone | 60 | Bowed Gong |
+| 15 | Sitar | 38 | Commuted Guitar | 61 | Drum Horn |
+| 16 | Tanpura | 39 | Felt Piano | 62 | Shattered Bell |
+| 17 | Sarangi | 40 | Rosin Violin | 63 | Live String |
+| 18 | Santoor | 41 | Slap Sax | 64 | Live Horn |
+| 19 | Dizi | 42 | Chiff Flute | 65 | Live Bell |
+| 20 | Bowed Cone | 43 | Mallet Pipes | 66 | Live Gong |
+| 21 | Reed Fiddle | 44 | Tin Harp | 67 | Live Drone |
+| 22 | Plucked Horn | 45 | Living Guitar |  |  |
+| 23 | Brass Strings | 46 | Living Violin |  |  |
 
 ## Playing it from a keyboard
 
@@ -223,7 +226,7 @@ timing is irregular, so it never repeats the way an LFO does.
 - **From note to note**, tuning, brightness, playing position and strength vary slightly, so
   repeated notes are never identical.
 - The **Realistic** presets use a modest 30 % (except Init, which is perfectly steady); the
-  **Living** presets use 50–60 %. **Percussion** has 15–45 %. The other categories have Drift at 0.
+  **Living** presets use 50–60 %. **Percussion** has 15–45 %, **Live Input** 25 %. The other categories have Drift at 0.
 - **Every copy of Filament moves differently.** Give two or more tracks the same part and
   they beat and chorus like separate players. Pan them apart for a wide ensemble.
 
@@ -265,6 +268,32 @@ Your loaded sample is **saved inside the Cubase project** (up to 4 seconds, mono
 project still works if the original file moves. Leading silence is trimmed and the level
 is normalised. When you use a body sample, turn **Body Mix** down: the body is already in
 the excitation.
+
+## Live Input: another track as the exciter
+
+Choose **Live Input** (the last entry of the *Sample* menu) and another Cubase track drives
+the string, tube, bell or gong while you play: a modular synth, a drum loop, a guitar, a voice.
+It doesn't pass through a filter; it makes the resonator vibrate, as a bow or a breath does.
+
+**In Cubase** (9 or later, VST3 only):
+
+1. Load Filament and choose one of the **Live Input** presets, or set *Sample* to *Live Input*.
+2. Turn on **Side-Chain** in the frame at the top of Filament's window, and choose the other
+   track as its source. You can also open that track's *Sends* and pick Filament's side-chain
+   as the destination. If you want to hear only the hybrid, route the track's *output* there.
+3. Play Filament. To play both tracks from one keyboard, record-enable or monitor both, or copy
+   the MIDI part. The **LIVE INPUT** display shows the signal arriving.
+
+| Control | What it does |
+|---|---|
+| **Level** | How hard the track drives the resonator. With *Pluck* it crossfades: at 100 % only the other track is heard. With the other exciters it is added to the bow or breath |
+| **Input** | Trim, ±24 dB. The input is levelled automatically, so the track's fader hardly matters; its accents, envelopes and filter sweeps come through |
+| **Opens** | *With Keys*: a key lets the track into its note. *Always*: the last notes or chord stay open after you let go, until you play again |
+
+- **The same notes** on both tracks ring strongest. **Different notes** leave only the partials the
+  two have in common. Bell, Gong and Strange make the most of that.
+- The side-chain is one mixed signal: in a chord every Filament note hears all of it.
+- The standalone version has no Live Input.
 
 ## The Strange knob
 

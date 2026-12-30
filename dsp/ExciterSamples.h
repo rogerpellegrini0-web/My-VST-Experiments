@@ -33,6 +33,7 @@ enum class ExSample : int
     BowScrape,        // the grainy catch of a bow
     TongueSlap,       // saxophone slap-tongue pop
     User,             // a loaded sample
+    Live,             // no sample: another track, live (Engine::setLiveInput)
     Count
 };
 

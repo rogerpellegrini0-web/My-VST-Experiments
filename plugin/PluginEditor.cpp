@@ -111,6 +111,14 @@ FilamentEditor::FilamentEditor (FilamentProcessor& p)
     loadButton.setTooltip ("Load a WAV, AIFF or FLAC file to use as the excitation (it is saved with the project)");
     loadButton.onClick = [this] { chooseUserSample(); };
     addAndMakeVisible (loadButton);
+    make ("liveGain", "Input");   // (shares its place with Pitch)
+    openBox.addItemList ({ "With Keys", "Always" }, 1);
+    openBox.setTooltip ("With Keys: a key lets the side-chain into its note. Always: the last notes stay open after you let go");
+    openLabel.setFont (juce::FontOptions (13.0f, juce::Font::bold));
+    openLabel.setJustificationType (juce::Justification::centred);
+    addChildComponent (openLabel);
+    addChildComponent (openBox);
+    openAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (processor.apvts, "liveOpen", openBox);
 
     sections.push_back ({ "VIBRATO",    { make ("vibRate", "Rate"), make ("vibDepth", "Depth") }, {} });
     sections.push_back ({ "STRANGE",    { make ("strange", "Strange") }, {} });
@@ -269,7 +277,7 @@ void FilamentEditor::timerCallback()
     const int e = (int) processor.apvts.getRawParameterValue ("exciter")->load();
     const int r = (int) processor.apvts.getRawParameterValue ("resonator")->load();
     const int m = (int) processor.apvts.getRawParameterValue ("voiceMode")->load();
-    if (e != currentExciter || r != currentResonator || m != currentMode) updateForModel();
+    if (e != currentExciter || r != currentResonator || m != currentMode || (processor.readParams().exSample == (int) filament::ExSample::Live) != showingLive) updateForModel();
     displays.refresh (lnf.accent);
 }
 
@@ -308,6 +316,17 @@ void FilamentEditor::updateForModel()
     setLabel ("growl",       sustained ? juce::String ("Growl") : juce::String());
     setLabel ("glide",       currentMode >= 3 ? juce::String ("Glide") : juce::String());   // Mono / Legato
     setLabel ("velBite",     sustained ? juce::String::fromUTF8 ("Vel \xe2\x86\x92 Bite") : juce::String());
+
+    // Live Input has no pitch or length, but a gain and a switch
+    showingLive = processor.readParams().exSample == (int) filament::ExSample::Live;
+    for (auto [id, shown] : { std::pair<const char*, bool> { "exSmpPitch", ! showingLive }, { "liveGain", showingLive } })
+    {
+        knob (id).slider.setVisible (shown);
+        knob (id).label.setVisible (shown);
+    }
+    loadLabel.setVisible (! showingLive); loadButton.setVisible (! showingLive);
+    openLabel.setVisible (showingLive);   openBox.setVisible (showingLive);
+    setLabel ("exSmpLength", showingLive ? juce::String() : juce::String ("Length"));
     repaint();
 }
 
@@ -411,4 +430,8 @@ void FilamentEditor::resized()
             k->slider.setBounds (cell.reduced (4, 0));
         }
     }
+    openLabel.setBounds (loadLabel.getBounds());
+    openBox.setBounds (loadButton.getBounds());
+    knob ("liveGain").label.setBounds (knob ("exSmpPitch").label.getBounds());
+    knob ("liveGain").slider.setBounds (knob ("exSmpPitch").slider.getBounds());
 }

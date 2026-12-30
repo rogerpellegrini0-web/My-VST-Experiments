@@ -44,7 +44,7 @@ juce::StringArray FilamentProcessor::exSampleNames()
 {
     // order matches filament::ExSample
     return { "Off", "Pick", "Finger", "Felt Hammer", "Wood Mallet", "Metal Tap", "Guitar Body", "Violin Body",
-             "Soundboard", "Breath Chiff", "Bow Scrape", "Tongue Slap", "User Sample" };
+             "Soundboard", "Breath Chiff", "Bow Scrape", "Tongue Slap", "User Sample", "Live Input" };
 }
 
 juce::StringArray FilamentProcessor::voiceModeNames()
@@ -85,6 +85,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout FilamentProcessor::createLay
                                   juce::AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int)
                                   { return (v > 0.05f ? "+" : "") + juce::String (v, 1) + " st"; })));
     l.add (std::make_unique<APF> (id ("exSmpLength"), "Sample Length", skewed (0.01f, 2.0f, 0.25f), 2.0f, seconds()));
+    l.add (std::make_unique<APF> (id ("liveGain"), "Live Input Gain", juce::NormalisableRange<float> (-24.0f, 24.0f), 0.0f, withSuffix (" dB", 1)));
+    l.add (std::make_unique<juce::AudioParameterChoice> (id ("liveOpen"), "Live Input Opens", juce::StringArray { "With Keys", "Always" }, 0));
 
     l.add (std::make_unique<APF> (id ("position"),  "Position",  juce::NormalisableRange<float> (0, 1), 0.5f, percent()));
     l.add (std::make_unique<APF> (id ("decay"),     "Decay",     skewed (0.1f, 30.0f, 3.0f), 4.0f, seconds()));
@@ -133,7 +135,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout FilamentProcessor::createLay
 }
 
 FilamentProcessor::FilamentProcessor()
-    : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+    : AudioProcessor (juce::PluginHostType::getPluginLoadedAs() == wrapperType_Standalone   // (which would open the microphone)
+                          ? BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)
+                          : BusesProperties().withInput ("Side-Chain", juce::AudioChannelSet::stereo(), true)
+                                             .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "FilamentState", createLayout())
 {
     auto p = [this] (const char* name) { return apvts.getRawParameterValue (name); };
@@ -150,6 +155,8 @@ FilamentProcessor::FilamentProcessor()
     raw.exSmpLevel  = p ("exSmpLevel");
     raw.exSmpPitch  = p ("exSmpPitch");
     raw.exSmpLength = p ("exSmpLength");
+    raw.liveGain    = p ("liveGain");
+    raw.liveOpen    = p ("liveOpen");
     raw.decay     = p ("decay");
     raw.damping   = p ("damping");
     raw.stiffness = p ("stiffness");
@@ -240,6 +247,8 @@ void FilamentProcessor::applyPreset (int index)
     setParam ("exSmpLevel",  p.exSampleLevel);
     setParam ("exSmpPitch",  p.exSamplePitch);
     setParam ("exSmpLength", p.exSampleLength);
+    setParam ("liveGain",    p.liveGainDb);
+    setParam ("liveOpen",    p.liveAlways ? 1.0f : 0.0f);
     setParam ("position",    p.position);
     setParam ("decay",       p.decay);
     setParam ("damping",     p.damping);
@@ -305,7 +314,8 @@ void FilamentProcessor::handleAsyncUpdate()
 bool FilamentProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
     const auto out = layouts.getMainOutputChannelSet();
-    return layouts.getMainInputChannelSet().isDisabled()
+    const auto in = layouts.getChannelSet (true, 0);   // the side-chain
+    return (in.isDisabled() || in == juce::AudioChannelSet::stereo() || in == juce::AudioChannelSet::mono())
         && (out == juce::AudioChannelSet::stereo() || out == juce::AudioChannelSet::mono());
 }
 
@@ -314,12 +324,14 @@ void FilamentProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     engine.setParams (readParams());
     engine.prepare (sampleRate, samplesPerBlock);
     scope.setSampleRate (sampleRate);
+    liveScope.setSampleRate (sampleRate);
     engineRate = sampleRate;
     {
         const juce::SpinLock::ScopedLockType lock (userLock);
         if (user != nullptr) user->resampleTo (sampleRate);   // (allocates: fine in prepareToPlay)
     }
     scratch.setSize (1, samplesPerBlock);
+    liveIn.setSize (1, samplesPerBlock);
     keyboardState.reset();
 }
 
@@ -339,6 +351,8 @@ filament::Params FilamentProcessor::readParams() const
     p.exSampleLevel  = raw.exSmpLevel->load();
     p.exSamplePitch  = raw.exSmpPitch->load();
     p.exSampleLength = raw.exSmpLength->load();
+    p.liveGainDb     = raw.liveGain->load();
+    p.liveAlways     = raw.liveOpen->load() > 0.5f;
     p.decay        = raw.decay->load();
     p.damping      = raw.damping->load();
     p.stiffness    = raw.stiffness->load();
@@ -400,6 +414,24 @@ void FilamentProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
 {
     juce::ScopedNoDenormals noDenormals;
     const int n = buffer.getNumSamples();
+
+    // The side-chain shares its channels with the output: take a copy first
+    if (liveIn.getNumSamples() < n)
+        liveIn.setSize (1, n, false, false, true);
+    const float* live = nullptr;
+    if (sideChainConnected())
+    {
+        const auto in = getBusBuffer (buffer, true, 0);
+        const int channels = in.getNumChannels();
+        liveIn.clear (0, 0, n);
+        for (int c = 0; c < channels; ++c)
+            liveIn.addFrom (0, 0, in, c, 0, n, 1.0f / (float) channels);
+        if (channels > 0)
+        {
+            live = liveIn.getReadPointer (0);
+            liveScope.push (live, live, n);
+        }
+    }
     buffer.clear();
 
     keyboardState.processNextMidiBuffer (midi, 0, n, true);
@@ -417,7 +449,8 @@ void FilamentProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         engine.setUserSample (nullptr, 0);
 
     float* left  = buffer.getWritePointer (0);
-    float* right = buffer.getNumChannels() > 1 ? buffer.getWritePointer (1) : scratch.getWritePointer (0);
+    const bool stereoOut = getTotalNumOutputChannels() > 1 && buffer.getNumChannels() > 1;
+    float* right = stereoOut ? buffer.getWritePointer (1) : scratch.getWritePointer (0);
 
     int pos = 0;
     for (const auto meta : midi)
@@ -425,17 +458,21 @@ void FilamentProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         const int t = juce::jlimit (0, n, meta.samplePosition);
         if (t > pos)
         {
+            engine.setLiveInput (live != nullptr ? live + pos : nullptr);
             engine.render (left + pos, right + pos, t - pos);
             pos = t;
         }
         handleMidi (meta.getMessage());
     }
     if (pos < n)
+    {
+        engine.setLiveInput (live != nullptr ? live + pos : nullptr);
         engine.render (left + pos, right + pos, n - pos);
+    }
 
-    if (buffer.getNumChannels() == 1)   // mono host bus: fold down
+    if (! stereoOut)   // mono host bus: fold down
         for (int i = 0; i < n; ++i) left[i] = 0.5f * (left[i] + right[i]);
-    scope.push (left, buffer.getNumChannels() > 1 ? right : left, n);
+    scope.push (left, stereoOut ? right : left, n);
     engine.setUserSample (nullptr, 0);  // the pointer is only valid while locked
 }
 

@@ -445,6 +445,29 @@ inline std::vector<Preset> factoryPresets()
         p.tone = 0.7f; p.noise = 0.1f; p.position = 0.2f; p.decay = 6.0f; p.release = 5.0f; p.damping = 0.4f; p.stiffness = 0.2f; p.strange = 0.65f;
         p.atToStrange = 0.35f; p.vibratoDepth = 0.0f; p.bodyMix = 0.2f; p.levelDb = -6.0f; p.polyVoices = 32; p.drift = 0.3f; });
 
+    // ------------------------------------------------------------------ Live Input
+    // Another track is the exciter (silent until one is connected to the side-chain).
+    auto live = [&add] (const char* name, R resonator, auto&& edit)
+    {
+        add ("Live Input", name, [&] (Params& p) {
+            p.exciter = E::Pluck; p.resonator = resonator;
+            p.exSample = (int) ExSample::Live; p.exSampleLevel = 1.0f;
+            p.vibratoDepth = 0.0f; p.velocitySens = 0.4f; p.drift = 0.25f; p.levelDb = -9.0f;
+            edit (p); });
+    };
+    live ("Live String", R::String, [] (Params& p) {
+        p.position = 0.3f; p.decay = 3.0f; p.damping = 0.35f; p.release = 0.6f; p.bodyMix = 0.35f; p.bodySize = 0.55f; });
+    live ("Live Horn", R::Horn, [] (Params& p) {
+        p.position = 0.3f; p.decay = 1.2f; p.damping = 0.3f; p.release = 0.25f; p.bodyMix = 0.15f; p.levelDb = -2.0f; });
+    live ("Live Bell", R::Bell, [] (Params& p) {
+        p.position = 0.35f; p.decay = 7.0f; p.damping = 0.4f; p.stiffness = 0.0f; p.release = 3.0f; p.bodyMix = 0.1f; });
+    live ("Live Gong", R::Gong, [] (Params& p) {
+        p.position = 0.4f; p.decay = 6.0f; p.damping = 0.3f; p.stiffness = 0.45f; p.release = 3.0f; p.bodyMix = 0.15f; p.bodySize = 0.8f; });
+    live ("Live Drone", R::String, [] (Params& p) {   // stays open: play a chord once, then only the other track
+        p.liveAlways = true;
+        p.position = 0.22f; p.decay = 9.0f; p.damping = 0.25f; p.stiffness = 0.15f; p.release = 2.0f; p.strange = 0.12f;
+        p.symMix = 0.35f; p.symDecay = 8.0f; p.symTuning = 1; p.bodyMix = 0.25f; p.bodySize = 0.7f; p.levelDb = -10.0f; });
+
     return list;
 }
 

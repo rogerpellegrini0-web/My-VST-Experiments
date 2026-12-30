@@ -54,6 +54,13 @@ namespace
 
     // sampled exciter injection, relative to the pick burst / the exciter's drive
     constexpr float kSamplePluckGain = 1.0f;
+
+    // Live Input: injection at full level, and the voice loudness (RMS, after kComboGain) from
+    // which the injection eases off
+    // (higher where a bow or breath already sounds)
+    //                                              Pluck  Bow    Reed   Lips   Jet
+    constexpr float kLiveDrive[kNumExciters]   = { 0.15f, 0.15f, 0.25f, 0.25f, 0.25f };
+    constexpr float kLiveCeiling[kNumExciters] = { 0.05f, 0.18f, 0.2f,  0.2f,  0.2f };
     constexpr float kSampleDriveGain[kNumExciters] = { 0.0f, 9.0f, 4.0f, 4.0f, 4.0f };   // Pluck uses kSamplePluckGain
 }
 
@@ -69,6 +76,7 @@ void Voice::prepare (double sampleRate, uint32_t noiseSeed, uint32_t driftSeed)
     loopDc.setup (fs, 5.0f);
     outDc.setup (fs, 10.0f);
     energyCoef = (float) (1.0 / (0.005 * fs));
+    liveCoef = (float) (1.0 / (0.004 * fs));
     brassHp.setup (fs, 1200.0f);
     memCoef = (float) (1.0 / (0.02 * fs));
     ModeTable::get (ModalShape::Drum);   // (builds the tables here rather than on the audio thread)
@@ -156,6 +164,7 @@ void Voice::start (int newNote, float vel, const Params& p)
     if (exciter == Exciter::Pluck)
         buildPluckExcitation (vel, p);
     startSample (p);
+    liveGain = 0.0f; liveLevel = 0.0f; liveEase = 1.0f;
 }
 
 // Drift, note to note: no two notes start with quite the same tuning, tone, playing position
@@ -235,6 +244,36 @@ float Voice::sampleTick() noexcept
     // plucks: the same scale as the pick burst; sustained exciters: relative to their drive
     const float g = exciter == Exciter::Pluck ? 0.5f * amp * kSamplePluckGain : maxDrive * kSampleDriveGain[(int) exciter];
     return smpLp.process (v) * g * smpLevel;
+}
+
+// Live Input. A pluck gives the resonator one push; a held sound keeps pushing. In tune with the
+// note it pumps it up a hundredfold, out of tune it barely moves it. So the push is strong, and
+// is eased where the resonator answers much more loudly than it is played to. What counts is
+// the answer, not the loudness itself, so the other track's own dynamics come through. (With a
+// bow or breath the resonator is loud anyway: there it is simply the loudness.)
+void Voice::updateLive (const Params& p, int chunk) noexcept
+{
+    liveTarget = gate && ! stealing ? kLiveDrive[(int) exciter] * amp * clampf (p.exSampleLevel, 0.0f, 1.0f) : 0.0f;
+    float played = 1.0f;
+    if (exciter == Exciter::Pluck)
+    {
+        float sum = 0.0f;
+        if (liveIn != nullptr)
+            for (int i = 0; i < chunk; ++i) sum += liveIn[i] * liveIn[i];
+        const float now = std::sqrt (sum / (float) chunk);
+        liveLevel += (now - liveLevel) * (1.0f - std::exp (-(float) chunk / ((now > liveLevel ? 0.01f : 0.3f) * (float) fs)));
+        played = clampf (2.0f * liveLevel, 0.01f, 1.0f);   // (a full-level sawtooth or sine is about 0.6)
+    }
+    const float answer = std::sqrt (energy) * kComboGain[(int) exciter][(int) resonator] / (kLiveCeiling[(int) exciter] * played);
+    const float target = answer > 1.0f ? 1.0f / (answer * answer) : 1.0f;
+    liveEase += (target - liveEase) * (1.0f - std::exp (-(float) chunk / (0.01f * (float) fs)));
+}
+
+float Voice::liveTick() noexcept
+{
+    if (liveIn == nullptr) return 0.0f;
+    liveGain += (liveTarget - liveGain) * liveCoef;
+    return *liveIn++ * liveGain * liveEase;
 }
 
 void Voice::retrigger (float vel, const Params& p)
@@ -891,7 +930,7 @@ void Voice::renderModal (float* out, int n) noexcept
         const float x = bank.velocity();
         energy += (x * x - energy) * energyCoef;
 
-        float d = excite (x) + sampleTick();
+        float d = excite (x) + sampleTick() + liveTick();
         if (kickPos < kickLen)
             d += kickAmp * std::sin (kPi * (float) kickPos++ / (float) kickLen);
         if (tap != nullptr) *tap++ = d;
@@ -956,7 +995,7 @@ void Voice::renderSamples (float* out, int n) noexcept
         }
 
         // 2. exciter (plus the bite pulse at note start)
-        float d = excite (x) + sampleTick();
+        float d = excite (x) + sampleTick() + liveTick();
         if (kickPos < kickLen)
             d += kickAmp * std::sin (kPi * (float) kickPos++ / (float) kickLen);
         if (tap != nullptr) *tap++ = d;
@@ -988,6 +1027,8 @@ void Voice::renderSamples (float* out, int n) noexcept
 void Voice::render (float* out, int numSamples, const Params& p, const VoiceMod& mod)
 {
     if (smpOn && library != nullptr) smp = library->get (smpId);
+    const bool live = p.exSample == (int) ExSample::Live && p.exSampleLevel > 0.0f;
+    liveIn = live ? mod.live : nullptr;
     int done = 0;
     while (active && done < numSamples)
     {
@@ -996,6 +1037,7 @@ void Voice::render (float* out, int numSamples, const Params& p, const VoiceMod&
 
         const int chunk = std::min (kControlBlock, numSamples - done);
         updateControl (p, mod, chunk);
+        if (live) updateLive (p, chunk);
 
         float tmp[kControlBlock];
         renderSamples (tmp, chunk);
@@ -1067,7 +1109,8 @@ void Voice::render (float* out, int numSamples, const Params& p, const VoiceMod&
         done += chunk;
 
         const bool exciterDone = exciter == Exciter::Pluck ? exPos >= exLen : env < 1e-4f;
-        if (! stealing && (exciter == Exciter::Pluck || ! gate) && exciterDone
+        const bool listening = live && gate;   // a silent input may start to play at any time
+        if (! stealing && ! listening && (exciter == Exciter::Pluck || ! gate) && exciterDone
             && level < 2e-5f && samplesSinceStart > (int64_t) (0.05 * fs))
             active = false;
     }

@@ -62,6 +62,11 @@ private:
     juce::String shownSampleName { "-" };
     void chooseUserSample();
     void refreshSampleControls();
+    // shown instead of Load and Pitch while the sample is Live Input
+    juce::ComboBox openBox;
+    juce::Label openLabel { {}, "Opens" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> openAttachment;
+    bool showingLive = false;
 
     juce::ComboBox modeBox;
     juce::Label modeLabel { {}, "Mode" };

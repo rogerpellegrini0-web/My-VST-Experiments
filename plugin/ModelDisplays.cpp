@@ -22,6 +22,24 @@ namespace
         g.drawText (right, top.withTrimmedLeft (juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), title) + 24), juce::Justification::centredRight);
     }
 
+    void drawScope (juce::Graphics& g, juce::Rectangle<float> area, const ScopeReader::Frame& frame, float zoom, juce::Colour colour)
+    {
+        g.setColour (kWell);
+        g.fillRoundedRectangle (area, 4.0f);
+        g.setColour (kDim.withAlpha (0.3f));
+        g.drawHorizontalLine (juce::roundToInt (area.getCentreY()), area.getX() + 2.0f, area.getRight() - 2.0f);
+        juce::Path wave;
+        const float half = area.getHeight() * 0.5f - 3.0f;
+        for (int k = 0; k < OutputScope::kWavePoints; ++k)
+        {
+            const juce::Point<float> p (area.getX() + area.getWidth() * (float) k / (float) (OutputScope::kWavePoints - 1),
+                                        area.getCentreY() - half * juce::jlimit (-1.0f, 1.0f, frame.wave[(size_t) k] * zoom));
+            if (k == 0) wave.startNewSubPath (p); else wave.lineTo (p);
+        }
+        g.setColour (colour);
+        g.strokePath (wave, juce::PathStrokeType (1.4f, juce::PathStrokeType::curved));
+    }
+
     juce::String timeText (float seconds)
     {
         return seconds < 0.9995f ? juce::String (juce::roundToInt (seconds * 1000.0f)) + " ms"
@@ -275,21 +293,7 @@ void OutputDisplay::paint (juce::Graphics& g)
     auto top = area.removeFromTop (std::floor (area.getHeight() * 0.5f) - 2.0f);
     area.removeFromTop (4.0f);
 
-    // waveform
-    g.setColour (kWell);
-    g.fillRoundedRectangle (top, 4.0f);
-    g.setColour (kDim.withAlpha (0.3f));
-    g.drawHorizontalLine (juce::roundToInt (top.getCentreY()), top.getX() + 2.0f, top.getRight() - 2.0f);
-    juce::Path wave;
-    const float half = top.getHeight() * 0.5f - 3.0f;
-    for (int k = 0; k < OutputScope::kWavePoints; ++k)
-    {
-        const juce::Point<float> p (top.getX() + top.getWidth() * (float) k / (float) (OutputScope::kWavePoints - 1),
-                                    top.getCentreY() - half * juce::jlimit (-1.0f, 1.0f, frame.wave[(size_t) k] * zoom));
-        if (k == 0) wave.startNewSubPath (p); else wave.lineTo (p);
-    }
-    g.setColour (colour);
-    g.strokePath (wave, juce::PathStrokeType (1.4f, juce::PathStrokeType::curved));
+    drawScope (g, top, frame, zoom, colour);
 
     // spectrum
     g.setColour (kWell);
@@ -322,9 +326,60 @@ void OutputDisplay::paint (juce::Graphics& g)
 }
 
 //==============================================================================
-ModelDisplays::ModelDisplays (FilamentProcessor& p) : processor (p), output (p)
+LiveInputDisplay::LiveInputDisplay (FilamentProcessor& p) : processor (p) {}
+
+LiveInputDisplay::~LiveInputDisplay()
+{
+    stopTimer();
+    if (watching) processor.liveScope.watch (false);
+}
+
+void LiveInputDisplay::visibilityChanged()
+{
+    if (isVisible() == watching) return;
+    watching = isVisible();
+    processor.liveScope.watch (watching);
+    if (watching) { frame = reader.update (processor.liveScope, 220.0f); startTimerHz (30); }
+    else stopTimer();
+}
+
+void LiveInputDisplay::timerCallback()
+{
+    if (! isShowing()) return;
+    frame = reader.update (processor.liveScope, (float) juce::MidiMessage::getMidiNoteInHertz (processor.lastNote.load()));
+    float peak = 0.0f;
+    for (float v : frame.wave) peak = std::max (peak, std::abs (v));
+    const float target = 1.0f / juce::jlimit (0.02f, 1.0f, peak * 1.1f);   // (the engine levels it too)
+    zoom = target < zoom ? target : zoom + 0.08f * (target - zoom);
+    repaint();
+}
+
+void LiveInputDisplay::paint (juce::Graphics& g)
+{
+    const bool silent = frame.peakDb <= -80.0f;
+    drawPanel (g, getLocalBounds(), "LIVE INPUT", silent ? juce::String ("no signal") : juce::String (frame.peakDb, 1) + " dB");
+    const auto area = getLocalBounds().reduced (10, 0).withTrimmedTop (24).withTrimmedBottom (18).toFloat();
+    if (! silent) drawScope (g, area, frame, zoom, colour);
+    else { g.setColour (kWell); g.fillRoundedRectangle (area, 4.0f); }
+    g.setFont (juce::FontOptions (11.0f));
+    g.setColour (kDim);
+    g.drawText ("another track, before it enters the resonator", area.withTop (area.getBottom() + 1.0f).withHeight (14.0f), juce::Justification::centredLeft);
+    if (silent)
+    {
+        g.setColour (kText);
+        g.setFont (juce::FontOptions (12.5f));
+        const bool standalone = processor.wrapperType == juce::AudioProcessor::wrapperType_Standalone;
+        g.drawFittedText (standalone ? juce::String ("Live Input needs a host:\nuse the VST3 in Cubase")
+                                     : juce::String ("Turn on Side-Chain in the frame\nof this window and choose a track"),
+                          area.reduced (8.0f).toNearestInt(), juce::Justification::centred, 3);
+    }
+}
+
+//==============================================================================
+ModelDisplays::ModelDisplays (FilamentProcessor& p) : processor (p), liveInput (p), output (p)
 {
     addAndMakeVisible (exciter);
+    addChildComponent (liveInput);
     addAndMakeVisible (resonator);
     addAndMakeVisible (output);
     setInterceptsMouseClicks (false, true);
@@ -335,6 +390,7 @@ void ModelDisplays::resized()
     auto r = getLocalBounds();
     constexpr int gap = 10;
     exciter.setBounds (r.removeFromLeft (250));
+    liveInput.setBounds (exciter.getBounds());
     r.removeFromLeft (gap);
     output.setBounds (r.removeFromRight (220));
     r.removeFromRight (gap);
@@ -344,7 +400,12 @@ void ModelDisplays::resized()
 void ModelDisplays::refresh (juce::Colour accent)
 {
     output.setAccent (accent);
-    const auto p = processor.readParams();
+    liveInput.setAccent (accent);
+    auto p = processor.readParams();
+    const bool live = p.exSample == (int) ExSample::Live;
+    exciter.setVisible (! live);
+    liveInput.setVisible (live);
+    if (live) p.exSample = 0;   // the resonator is shown as if plucked (or bowed, blown)
     const int note = processor.lastNote.load();
     const float velocity = processor.lastVelocity.load();
     const auto sample = processor.getDisplaySample();

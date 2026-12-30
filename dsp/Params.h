@@ -59,6 +59,8 @@ struct Params
     float exSampleLevel  = 0.7f;   // 0..1; with Pluck, 100 % replaces the pick burst entirely
     float exSamplePitch  = 0.0f;   // semitones: playback speed of the sample
     float exSampleLength = 2.0f;   // seconds: the sample is faded out after this
+    float liveGainDb     = 0.0f;   // Live Input: trim after the automatic levelling
+    bool  liveAlways     = false;  // Live Input: the last notes stay open after their keys are released
 
     // Resonator
     float position    = 0.5f;   // excitation point along string / bore (pluck position for tubes)
