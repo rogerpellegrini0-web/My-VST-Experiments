@@ -2,6 +2,7 @@
 // compared with what the engine actually plays, and each control must visibly do its job.
 #include "Engine.h"
 #include "ModelView.h"
+#include "OutputScope.h"
 #include "Presets.h"
 
 #include <chrono>
@@ -158,6 +159,71 @@ int main()
             }
         check (alive, "no preset blows up anywhere on the keyboard");
     }
+    std::printf ("== Live output ==\n");
+    for (double rate : { 44100.0, 96000.0 })
+    {
+        auto scope = std::make_unique<OutputScope>(); scope->setSampleRate (rate);
+        ScopeReader reader;
+        std::vector<float> L (4096), R (4096);
+        long pos = 0;
+        auto tick = [&] (double hz, double amp, bool harmonics)   // 1/30 s of sound in odd-sized blocks
+        {
+            for (int left = (int) (rate / 30.0); left > 0;)
+            {
+                const int n = std::min (left, 331);
+                for (int i = 0; i < n; ++i, ++pos)
+                {
+                    const double ph = 2.0 * 3.14159265358979 * hz * (double) pos / rate;
+                    L[(size_t) i] = R[(size_t) i] = (float) (amp * (harmonics ? 0.5 * std::sin (ph) + 0.4 * std::sin (2 * ph + 1.0) + 0.3 * std::sin (3 * ph + 2.0) : std::sin (ph)));
+                }
+                scope->push (L.data(), R.data(), n);
+                left -= n;
+            }
+        };
+        tick (220, 0.5, false);
+        check (reader.update (*scope, 220.0f).silent, "nobody watching: nothing recorded");
+        scope->watch (true);
+        for (int i = 0; i < 6; ++i) { tick (1000, 0.5, false); reader.update (*scope, 1000.0f); }
+        auto f = reader.update (*scope, 1000.0f);
+        for (int i = 0; i < 3; ++i) { tick (1000, 0.5, false); f = reader.update (*scope, 1000.0f); }
+        const int top = (int) (std::max_element (f.bands.begin(), f.bands.end()) - f.bands.begin());
+        check (std::fabs (std::log2 (ScopeReader::bandHz ((float) top) / 1000.0f)) < 0.06f && std::fabs (f.bands[(size_t) top] + 6.0f) < 1.6f && std::fabs (f.peakDb + 6.0f) < 0.3f, "a -6 dB sine at 1 kHz reads as that");
+
+        double worst = 1.0;
+        for (double hz : { 41.2, 220.7, 1318.0 })
+        {
+            std::array<float, OutputScope::kWavePoints> last {};
+            for (int i = 0; i < 40; ++i)
+            {
+                tick (hz, 0.6, true);
+                const auto& g = reader.update (*scope, (float) hz);
+                if (i > 6)
+                {
+                    double xy = 0, xx = 1e-12, yy = 1e-12;
+                    for (size_t k = 0; k < last.size(); ++k) { xy += (double) last[k] * g.wave[k]; xx += (double) last[k] * last[k]; yy += (double) g.wave[k] * g.wave[k]; }
+                    worst = std::min (worst, xy / std::sqrt (xx * yy));
+                }
+                last = g.wave;
+            }
+        }
+        std::printf ("  %.0f Hz: likeness of successive pictures %.4f\n", rate, worst);
+        check (worst > 0.99, "the waveform stands still, low to high notes");
+        // a host working in large blocks: several refreshes pass without new sound
+        bool steady = true;
+        for (int i = 0; i < 12; ++i)
+        {
+            for (int k = 0; k < 4; ++k) tick (220, 0.5, false);
+            for (int k = 0; k < 4; ++k) { const auto& g = reader.update (*scope, 220.0f); if (i > 2) steady = steady && ! g.silent && std::fabs (g.peakDb + 6.0f) < 0.3f; }
+        }
+        check (steady, "large host blocks: no flicker");
+        for (int i = 0; i < 60; ++i) reader.update (*scope, 220.0f);   // the host stops
+        const auto t = std::chrono::steady_clock::now();
+        for (int i = 0; i < 20; ++i) reader.update (*scope, 27.5f);
+        std::printf ("  one picture takes %.2f ms\n", std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now() - t).count() / 20.0);
+        for (int i = 0; i < 40; ++i) reader.update (*scope, 220.0f);
+        check (reader.update (*scope, 220.0f).silent, "falls back to silence when the sound stops");
+    }
+
     std::printf (failures ? "FAILED (%d)\n" : "PASSED (%d failures)\n", failures);
     return failures ? 1 : 0;
 }

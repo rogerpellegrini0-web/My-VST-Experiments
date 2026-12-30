@@ -1,9 +1,10 @@
-// The two displays at the top of the editor: what goes into the resonator, and what the
-// resonator does with it. See dsp/ModelView.h for where the data comes from.
+// The displays at the top of the editor: what goes into the resonator, what the resonator
+// does with it, and what comes out. See dsp/ModelView.h for where the data comes from.
 #pragma once
 
 #include "PluginProcessor.h"
 #include "ModelView.h"
+#include "OutputScope.h"
 
 class ExciterDisplay final : public juce::Component
 {
@@ -44,7 +45,25 @@ private:
     juce::Colour colour { juce::Colours::orange };
 };
 
-// Owns both displays and redraws them when a control, the last played note or the user
+// What comes out of the plugin right now: waveform, spectrum and peak level.
+class OutputDisplay final : public juce::Component, private juce::Timer
+{
+public:
+    explicit OutputDisplay (FilamentProcessor&);
+    ~OutputDisplay() override;
+    void paint (juce::Graphics&) override;
+    void setAccent (juce::Colour c) { if (c != colour) { colour = c; repaint(); } }
+
+private:
+    void timerCallback() override;
+    FilamentProcessor& processor;
+    filament::ScopeReader reader;
+    filament::ScopeReader::Frame frame;
+    float zoom = 1.0f;
+    juce::Colour colour { juce::Colours::orange };
+};
+
+// Owns the displays and redraws the first two when a control, the last played note or the user
 // sample has changed.
 class ModelDisplays final : public juce::Component
 {
@@ -52,14 +71,13 @@ public:
     explicit ModelDisplays (FilamentProcessor&);
     void refresh (juce::Colour accent);   // call regularly from the editor's timer
     void resized() override;
-    void setSplit (int exciterWidth, int gapWidth) { split = exciterWidth; gap = gapWidth; resized(); }
 
 private:
     FilamentProcessor& processor;
     filament::ModelView view { 48000.0 };
     ExciterDisplay exciter;
     ResonatorDisplay resonator;
+    OutputDisplay output;
     std::vector<float> shown;   // the settings the picture was made with
     std::shared_ptr<const FilamentProcessor::DisplaySample> shownSample;
-    int split = 300, gap = 10;
 };

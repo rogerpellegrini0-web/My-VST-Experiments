@@ -174,8 +174,8 @@ out low strings left to high strings right.
 
 ## Displays
 
-The two displays at the top show what the model is really doing, not an illustration. They
-follow the controls, the last note you played and how hard you played it.
+The displays at the top show what the model is really doing, not an illustration. The first
+two follow the controls, the last note you played and how hard you played it.
 
 - **Into the resonator** is the signal the exciter feeds into the string or tube.
   - For plucks and sampled exciters it is the whole burst. Hardness, Pick Noise and the
@@ -191,8 +191,15 @@ follow the controls, the last note you played and how hard you played it.
   - Point at a bar to see its frequency, its distance from the nearest harmonic, and how long
     it rings.
 
-Drift, vibrato, aftertouch, the mod wheel, sympathetic strings and body are left out, so the
-picture stays still.
+The first two leave out Drift, vibrato, aftertouch, the mod wheel, sympathetic strings and
+body, so the picture stays still.
+
+- **Output** is live: the finished sound, with everything included.
+  - Above is the waveform, four cycles of the last note played. It is held in place, so you can
+    watch it change shape. Quiet notes are enlarged. Chords move, because their notes have
+    different cycle lengths.
+  - Below is the spectrum, from 30 Hz to 18 kHz.
+  - The number is the peak level. **MAX** means the output has reached full scale: turn Level down.
 
 ## Drift
 

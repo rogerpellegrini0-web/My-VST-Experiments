@@ -199,7 +199,7 @@ FilamentEditor::FilamentEditor (FilamentProcessor& p)
     }
 
     addAndMakeVisible (displays);
-    setSize (900, 870);
+    setSize (900, 894);
     refreshSampleControls();
     updateForModel();
     displays.refresh (lnf.accent);
@@ -356,8 +356,7 @@ void FilamentEditor::resized()
     area.removeFromBottom (78);
 
     const int gap = 10;
-    displays.setBounds (area.removeFromTop (136));
-    displays.setSplit (330, gap);
+    displays.setBounds (area.removeFromTop (160));
     area.removeFromTop (gap);
     const int rowH = (area.getHeight() - 3 * gap) / 4;
     auto row1 = area.removeFromTop (rowH);

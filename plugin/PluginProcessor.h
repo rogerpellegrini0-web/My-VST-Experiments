@@ -4,6 +4,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 
 #include "Engine.h"
+#include "OutputScope.h"
 #include "Presets.h"
 
 class FilamentProcessor final : public juce::AudioProcessor,
@@ -66,6 +67,7 @@ public:
     struct DisplaySample { std::vector<float> data; double sampleRate = 44100.0; };
     std::shared_ptr<const DisplaySample> getDisplaySample() const;   // a copy the audio thread never touches
     filament::Params readParams() const;
+    filament::OutputScope scope;                // the finished output, for the live display
     std::atomic<int>   lastNote { 57 };         // the last note played (A2 in Cubase) ...
     std::atomic<float> lastVelocity { 0.8f };   // ... and how hard
 

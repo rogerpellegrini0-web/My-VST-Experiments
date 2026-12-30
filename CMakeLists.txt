@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(Filament VERSION 0.12.0 LANGUAGES C CXX)
+project(Filament VERSION 0.13.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -20,6 +20,7 @@ add_library(filament_dsp STATIC
     dsp/Engine.cpp
     dsp/ExciterSamples.cpp
     dsp/ModelView.cpp
+    dsp/OutputScope.cpp
     dsp/Sympathetic.cpp
     dsp/SympatheticEffect.cpp)
 target_include_directories(filament_dsp PUBLIC dsp)

@@ -1,3 +1,4 @@
+#include "Fft.h"
 #include "ModelView.h"
 
 #include <algorithm>
@@ -9,32 +10,6 @@ namespace
 {
     using cd = std::complex<double>;
     constexpr int kFftSize = 8192;
-
-    void transform (std::vector<std::complex<float>>& x)   // in-place radix-2 FFT
-    {
-        const size_t n = x.size();
-        for (size_t i = 1, j = 0; i < n; ++i)
-        {
-            size_t bit = n >> 1;
-            for (; j & bit; bit >>= 1) j ^= bit;
-            j ^= bit;
-            if (i < j) std::swap (x[i], x[j]);
-        }
-        for (size_t len = 2; len <= n; len <<= 1)
-        {
-            const auto step = std::polar (1.0, -2.0 * (double) kPi / (double) len);
-            for (size_t i = 0; i < n; i += len)
-            {
-                cd w (1.0, 0.0);
-                for (size_t k = 0; k < len / 2; ++k, w *= step)
-                {
-                    const auto a = x[i + k], b = x[i + k + len / 2] * std::complex<float> (w);
-                    x[i + k] = a + b;
-                    x[i + k + len / 2] = a - b;
-                }
-            }
-        }
-    }
 
     float roundUp (float seconds)   // 1-2-5 steps, so the time axis stays put while a knob moves
     {
@@ -197,7 +172,7 @@ void ModelView::findSpectrum (int start)
     fft.assign ((size_t) kFftSize, {});
     for (int i = 0; i < kFftSize; ++i)
         fft[(size_t) i] = output[(size_t) (start + i)] * (0.5f - 0.5f * std::cos (kTwoPi * (float) i / (float) kFftSize));
-    transform (fft);
+    fftInPlace (fft);
 
     auto& s = data.spectrum;
     s.assign ((size_t) ModelViewData::kSpectrumPoints, 0.0f);

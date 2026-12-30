@@ -173,7 +173,7 @@ void ResonatorDisplay::paint (juce::Graphics& g)
             if (dist < best) { best = dist; active = i; }
         }
     }
-    juce::String info = note + ", point at a partial for details";
+    juce::String info = note + ", point at a bar for details";
     if (active >= 0)
     {
         const auto& p = partials[(size_t) active];
@@ -239,23 +239,111 @@ void ResonatorDisplay::paint (juce::Graphics& g)
 }
 
 //==============================================================================
-ModelDisplays::ModelDisplays (FilamentProcessor& p) : processor (p)
+OutputDisplay::OutputDisplay (FilamentProcessor& p) : processor (p)
+{
+    frame = reader.update (processor.scope, 220.0f);
+    processor.scope.watch (true);
+    startTimerHz (30);
+}
+
+OutputDisplay::~OutputDisplay()
+{
+    stopTimer();
+    processor.scope.watch (false);
+}
+
+void OutputDisplay::timerCallback()
+{
+    if (! isShowing()) return;
+    const bool wasSilent = frame.silent;
+    frame = reader.update (processor.scope, (float) juce::MidiMessage::getMidiNoteInHertz (processor.lastNote.load()));
+
+    // quiet notes are enlarged (up to 10 x), smoothly, so the shape stays readable
+    float peak = 0.0f;
+    for (float v : frame.wave) peak = std::max (peak, std::abs (v));
+    const float target = 1.0f / juce::jlimit (0.1f, 1.0f, peak * 1.1f);
+    zoom = target < zoom ? target : zoom + 0.08f * (target - zoom);
+    if (! (frame.silent && wasSilent)) repaint();
+}
+
+void OutputDisplay::paint (juce::Graphics& g)
+{
+    const bool hot = frame.peakDb > -0.1f;
+    drawPanel (g, getLocalBounds(), "OUTPUT", frame.peakDb <= OutputScope::kFloorDb + 0.5f ? juce::String ("silent")
+                                                                                            : juce::String (frame.peakDb, 1) + " dB" + (hot ? " MAX" : ""));
+    auto area = getLocalBounds().reduced (10, 0).withTrimmedTop (24).withTrimmedBottom (18).toFloat();
+    auto top = area.removeFromTop (std::floor (area.getHeight() * 0.5f) - 2.0f);
+    area.removeFromTop (4.0f);
+
+    // waveform
+    g.setColour (kWell);
+    g.fillRoundedRectangle (top, 4.0f);
+    g.setColour (kDim.withAlpha (0.3f));
+    g.drawHorizontalLine (juce::roundToInt (top.getCentreY()), top.getX() + 2.0f, top.getRight() - 2.0f);
+    juce::Path wave;
+    const float half = top.getHeight() * 0.5f - 3.0f;
+    for (int k = 0; k < OutputScope::kWavePoints; ++k)
+    {
+        const juce::Point<float> p (top.getX() + top.getWidth() * (float) k / (float) (OutputScope::kWavePoints - 1),
+                                    top.getCentreY() - half * juce::jlimit (-1.0f, 1.0f, frame.wave[(size_t) k] * zoom));
+        if (k == 0) wave.startNewSubPath (p); else wave.lineTo (p);
+    }
+    g.setColour (colour);
+    g.strokePath (wave, juce::PathStrokeType (1.4f, juce::PathStrokeType::curved));
+
+    // spectrum
+    g.setColour (kWell);
+    g.fillRoundedRectangle (area, 4.0f);
+    g.setFont (juce::FontOptions (11.0f));
+    const float octaves = std::log (OutputScope::kHighHz / OutputScope::kLowHz);
+    for (auto [hz, text] : { std::pair<float, const char*> { 100.0f, "100" }, { 1000.0f, "1k" }, { 10000.0f, "10k" } })
+    {
+        const float x = area.getX() + area.getWidth() * std::log (hz / OutputScope::kLowHz) / octaves;
+        g.setColour (kDim.withAlpha (0.3f));
+        g.fillRect (x - 0.5f, area.getY() + 2.0f, 1.0f, area.getHeight() - 4.0f);
+        g.setColour (kDim);
+        g.drawText (text, juce::Rectangle<float> (x - 20.0f, area.getBottom() + 1.0f, 40.0f, 14.0f), juce::Justification::centred);
+    }
+    juce::Path line;
+    for (int k = 0; k < OutputScope::kBands; ++k)
+    {
+        const juce::Point<float> p (area.getX() + area.getWidth() * (float) k / (float) (OutputScope::kBands - 1),
+                                    area.getBottom() - (area.getHeight() - 3.0f) * juce::jlimit (0.0f, 1.0f, 1.0f - frame.bands[(size_t) k] / OutputScope::kFloorDb));
+        if (k == 0) line.startNewSubPath (p); else line.lineTo (p);
+    }
+    juce::Path fill (line);
+    fill.lineTo (area.getBottomRight());
+    fill.lineTo (area.getBottomLeft());
+    fill.closeSubPath();
+    g.setColour (colour.withAlpha (0.25f));
+    g.fillPath (fill);
+    g.setColour (colour);
+    g.strokePath (line, juce::PathStrokeType (1.2f));
+}
+
+//==============================================================================
+ModelDisplays::ModelDisplays (FilamentProcessor& p) : processor (p), output (p)
 {
     addAndMakeVisible (exciter);
     addAndMakeVisible (resonator);
+    addAndMakeVisible (output);
     setInterceptsMouseClicks (false, true);
 }
 
 void ModelDisplays::resized()
 {
     auto r = getLocalBounds();
-    exciter.setBounds (r.removeFromLeft (split));
+    constexpr int gap = 10;
+    exciter.setBounds (r.removeFromLeft (250));
     r.removeFromLeft (gap);
+    output.setBounds (r.removeFromRight (220));
+    r.removeFromRight (gap);
     resonator.setBounds (r);
 }
 
 void ModelDisplays::refresh (juce::Colour accent)
 {
+    output.setAccent (accent);
     const auto p = processor.readParams();
     const int note = processor.lastNote.load();
     const float velocity = processor.lastVelocity.load();

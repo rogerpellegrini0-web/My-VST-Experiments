@@ -313,6 +313,7 @@ void FilamentProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     engine.setParams (readParams());
     engine.prepare (sampleRate, samplesPerBlock);
+    scope.setSampleRate (sampleRate);
     engineRate = sampleRate;
     {
         const juce::SpinLock::ScopedLockType lock (userLock);
@@ -434,6 +435,7 @@ void FilamentProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
 
     if (buffer.getNumChannels() == 1)   // mono host bus: fold down
         for (int i = 0; i < n; ++i) left[i] = 0.5f * (left[i] + right[i]);
+    scope.push (left, buffer.getNumChannels() > 1 ? right : left, n);
     engine.setUserSample (nullptr, 0);  // the pointer is only valid while locked
 }
 
