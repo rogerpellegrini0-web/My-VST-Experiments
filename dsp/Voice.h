@@ -154,7 +154,7 @@ private:
     DCBlocker chaosHp;                            // note-tracking high-pass in the chaos stage
     float guardRms = 0.016f, guardGain = 1.0f;    // level guard
     float buzzLevel = 1e9f;                       // bridge contact threshold (huge = off)
-    float buzzDepth = 0.0f, buzzMaxShift = 0.0f, buzzLast = 0.0f, buzzAvg = 0.0f, buzzAvgCoef = 0.01f, buzzComp = 1.0f;
+    float buzzDepth = 0.0f, buzzMaxShift = 0.0f, buzzWave = 0.0f, buzzSmooth = 1.0f, buzzAvg = 0.0f, buzzAvgCoef = 0.01f, buzzComp = 1.0f;
     bool memAbsolute = false;
     float membrane = 0.0f, memThreshold = 1.0f, memMakeup = 1.0f, memGain = 4.0f, memRms = 0.0f, memCoef = 0.001f;   // buzzing membrane (blown)
     DCBlocker memHp;

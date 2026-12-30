@@ -416,8 +416,7 @@ int main (int argc, char** argv)
         auto check = [&] (bool ok, const char* what) { if (! ok) ++failures; std::printf ("  %-58s %s\n", what, ok ? "ok" : "FAIL"); };
 
         // High-frequency share (energy above ~2.5 kHz relative to total) of plucked notes,
-        // with and without buzz. The contact is chaotic note to note (as on a real sitar),
-        // so the check is on the average over several notes and velocities.
+        // with and without buzz, over several notes and velocities.
         auto hfShare = [&] (float buzz, int note, float vel, double t0, double t1) {
             Engine eng; eng.prepare (fs, 256);
             Params p; p.bodyMix = 0; p.vibratoDepth = 0; p.decay = 6; p.damping = 0.2f; p.tone = 0.6f; p.buzz = buzz;
@@ -443,6 +442,26 @@ int main (int argc, char** argv)
         meanGain /= cases;
         std::printf ("  plucked notes, 0.5-1.5 s, extra energy above 2.5 kHz with buzz 80 %%: mean %+.1f dB, min %+.1f dB\n", meanGain, minGain);
         check (meanGain > 5.0 && minGain > 0.0, "buzz: brighter jawari tone on plucked strings");
+
+        // equal notes must sound equally loud and long: play one several times (the pick noise differs)
+        double spread = 0;
+        for (float buzz : { 0.7f, 1.0f })
+        for (int note : { 45, 57, 69, 76 })
+        {
+            Engine eng; eng.prepare (fs, 256);
+            Params p; p.bodyMix = 0; p.vibratoDepth = 0; p.tone = 0.75f; p.noise = 0.1f; p.position = 0.3f; p.decay = 6; p.damping = 0.2f; p.stiffness = 0.1f; p.buzz = buzz; p.release = 0.02f;
+            eng.setParams (p);
+            double lo = 1e9, hi = -1e9;
+            for (int k = 0; k < 8; ++k)
+            {
+                const auto r = renderNote (eng, note, 0.8f, fs, 1.0, 0.6);
+                double e = 1e-20; for (int i = 0; i < (int) fs; ++i) e += (double) r.L[(size_t) i] * r.L[(size_t) i];
+                lo = std::min (lo, 10 * std::log10 (e)); hi = std::max (hi, 10 * std::log10 (e));
+            }
+            spread = std::max (spread, hi - lo);
+        }
+        std::printf ("  the same buzzing note eight times: levels within %.1f dB\n", spread);
+        check (spread < 2.8, "buzz: equal notes are equally loud");
 
         bool stable = true, released = true;
         for (int e = 0; e < kNumExciters; ++e)

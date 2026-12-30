@@ -25,6 +25,7 @@ namespace filament
 
 namespace
 {
+    float sqr (float x) noexcept { return x * x; }
     float noteToHz (float semisFromA4) noexcept { return 440.0f * std::exp2 (semisFromA4 / 12.0f); }
 
     // Per-period loop gain that gives a T60 of `t60` seconds at frequency f.
@@ -122,7 +123,7 @@ void Voice::start (int newNote, float vel, const Params& p)
     drive = driveStep = 0.0f;
     growl = growlStep = growlPhase = growlWalk = 0.0f;
     guardRms = 0.25f * 0.25f; guardGain = -1.0f;   // set on the first block
-    buzzLast = buzzAvg = 0.0f;
+    buzzWave = buzzAvg = 0.0f;
     kickPos = 0; kickLen = 0; onset = 1.0f; kickPending = true; onsetStart = 0;
     brassHp.reset(); brassGain = 0.0f;
     memRms = 0.0f; memHp.reset();
@@ -652,9 +653,11 @@ void Voice::updateControl (const Params& p, const VoiceMod& mod, int chunk)
     // rattles along with the air column rather than changing the bore.
     const bool stringBuzz = exciter == Exciter::Pluck || exciter == Exciter::Bow;
     buzzLevel    = stringBuzz && p.buzz > 0.001f ? 0.3f * std::exp (-4.5f * clampf (p.buzz, 0.0f, 1.0f)) : 1e9f;
-    buzzDepth    = 40.0f;                                 // samples of shortening per unit of excess
-    // The contact's length modulation is lively but chaotic note to note, so strings also
-    // get a deterministic bridge rattle on the output above a FIXED level: loud notes
+// samples of shortening per unit of excess; gentler on short strings, where the same shift
+    // would be so steep a part of the wave that the contact turns chaotic
+    buzzDepth    = 40.0f * std::min (1.0f, sqr (period * 220.0f / (float) fs));
+    // The contact's length modulation brightens the string from inside; strings also
+    // get a bridge rattle on the output above a FIXED level: loud notes
     // rattle, and the rattle fades as the note decays (the jawari sweep).
     membrane     = clampf (p.buzz, 0.0f, 1.0f);
     memAbsolute  = stringBuzz;
@@ -665,6 +668,10 @@ void Voice::updateControl (const Params& p, const VoiceMod& mod, int chunk)
     memGain      = stringBuzz ? 10.0f : 4.0f;
     memHp.setup (fs, stringBuzz ? 1500.0f : 400.0f);
     buzzMaxShift = std::max (0.0f, 0.12f * period - 1.0f);
+    // The string's displacement does the wrapping, not the sharp-edged wave in the loop: smooth
+    // it above ~3 x the note. (Following the raw wave made the contact chaotic: equal notes
+    // differed by up to 19 dB in how they died away.)
+    buzzSmooth   = std::min (1.0f, 3.0f * kTwoPi / period);
     buzzAvgCoef  = 1.0f / (4.0f * period);                // average over ~4 periods
     // blown exciters pull the pitch back by themselves: they need only half the add-back
     buzzComp     = exciter == Exciter::Pluck || exciter == Exciter::Bow ? 1.0f : 0.5f;
@@ -836,7 +843,7 @@ void Voice::renderSamples (float* out, int n) noexcept
         // and pumps energy into high partials (the sitar's "jawari" buzz).
         // The running average of the shortening is added back so the buzz brightens the
         // tone without pulling the pitch sharp.
-        const float contact = std::min (buzzMaxShift, buzzDepth * std::max (0.0f, buzzLast - buzzLevel));
+        const float contact = std::min (buzzMaxShift, buzzDepth * std::max (0.0f, buzzWave - buzzLevel));
         buzzAvg += (contact - buzzAvg) * buzzAvgCoef;
         const float rawFar = dlA.read (dA * shorten - contact + buzzComp * buzzAvg);
         float y = loopLP.process (rawFar);
@@ -847,7 +854,7 @@ void Voice::renderSamples (float* out, int n) noexcept
         if (satDrive > 1.0f)
             y = chaosHp.process (fastTanh (y * satDrive) / satDrive * satBoost);
         energy += (y * y - energy) * energyCoef;
-        buzzLast = y;
+        buzzWave += (y - buzzWave) * buzzSmooth;
 
         float reflFar, reflNear = 0.0f, x;
         if (twoSegment)

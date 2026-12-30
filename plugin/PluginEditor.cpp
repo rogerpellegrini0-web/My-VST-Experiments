@@ -389,10 +389,12 @@ void FilamentEditor::resized()
     for (auto& s : sections)
     {
         auto inner = s.bounds.reduced (8).withTrimmedTop (16);
-        const int w = inner.getWidth() / s.cells();
+        // menus and buttons need room for their text: at least 98 pixels, the knobs share the rest
+        const int menuW = std::max (98, inner.getWidth() / s.cells());
+        const int w = s.knobs.empty() ? 0 : (inner.getWidth() - menuW * (int) s.extras.size()) / (int) s.knobs.size();
         for (auto& [label, comp] : s.extras)
         {
-            auto cell = inner.removeFromLeft (w);
+            auto cell = inner.removeFromLeft (menuW);
             label->setBounds (cell.removeFromTop (18));
             comp->setBounds (cell.withSizeKeepingCentre (cell.getWidth() - 8, 28).translated (0, -10));
         }
